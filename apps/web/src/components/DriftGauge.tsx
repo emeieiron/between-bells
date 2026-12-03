@@ -31,13 +31,16 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
     .map((i) => {
       const meta = getIssuerMeta(i.issuer);
       const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
+      const bps = i.latestDriftBps!;
+      const overflow: -1 | 0 | 1 = bps < -scaleBps ? -1 : bps > scaleBps ? 1 : 0;
       return {
         issuer: i.issuer,
         symbol: i.tokenSymbol,
-        bps: i.latestDriftBps!,
-        x: toX(i.latestDriftBps!),
+        bps,
+        x: toX(bps),
         color,
         shape: meta.markerShape,
+        overflow,
       };
     });
 
@@ -47,6 +50,14 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
   const tensionMaxX = showTension ? Math.max(...issuerDots.map((d) => d.x)) : 0;
 
   const openX = row.officialGapBps !== null ? toX(row.officialGapBps) : null;
+  const openOverflow: -1 | 0 | 1 =
+    row.officialGapBps !== null
+      ? row.officialGapBps < -scaleBps
+        ? -1
+        : row.officialGapBps > scaleBps
+          ? 1
+          : 0
+      : 0;
 
   return (
     <div className="flex flex-col items-stretch">
@@ -120,20 +131,50 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
               strokeWidth={1.5}
               strokeDasharray="2 1.5"
             />
-            <circle
-              cx={openX}
-              cy={18}
-              r={4.2}
-              fill="var(--surface)"
-              stroke="var(--ink)"
-              strokeWidth={1.6}
-            />
+            {openOverflow !== 0 ? (
+              <polygon
+                points={
+                  openOverflow < 0
+                    ? `${padX - 6},18 ${padX + 2},13 ${padX + 2},23`
+                    : `${W - padX + 6},18 ${W - padX - 2},13 ${W - padX - 2},23`
+                }
+                fill="var(--surface)"
+                stroke="var(--ink)"
+                strokeWidth={1.5}
+              />
+            ) : (
+              <circle
+                cx={openX}
+                cy={18}
+                r={4.2}
+                fill="var(--surface)"
+                stroke="var(--ink)"
+                strokeWidth={1.6}
+              />
+            )}
           </g>
         )}
 
-        {/* Issuer dots (xStocks circle, Backpack diamond) */}
-        {issuerDots.map((d) =>
-          d.shape === 'diamond' ? (
+        {/* Issuer dots (xStocks circle, Backpack diamond; overflow chevron when clipped past ±scaleBps) */}
+        {issuerDots.map((d, idx) => {
+          if (d.overflow !== 0) {
+            const dy = idx === 0 ? 0 : idx % 2 === 1 ? -4 : 4;
+            const cy = 18 + dy;
+            return (
+              <polygon
+                key={d.issuer}
+                points={
+                  d.overflow < 0
+                    ? `${padX - 7},${cy} ${padX + 2},${cy - 5.2} ${padX + 2},${cy + 5.2}`
+                    : `${W - padX + 7},${cy} ${W - padX - 2},${cy - 5.2} ${W - padX - 2},${cy + 5.2}`
+                }
+                fill={d.color}
+                stroke="var(--surface)"
+                strokeWidth={1.1}
+              />
+            );
+          }
+          return d.shape === 'diamond' ? (
             <polygon
               key={d.issuer}
               points={`${d.x},12.2 ${d.x + 5.8},18 ${d.x},23.8 ${d.x - 5.8},18`}
@@ -151,8 +192,8 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
               stroke="var(--surface)"
               strokeWidth={1.2}
             />
-          )
-        )}
+          );
+        })}
       </svg>
 
       {/* Compact issuer price readout line under gauge */}
@@ -162,8 +203,10 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
           {issuerDots.map((d, idx) => (
             <span key={d.issuer}>
               {idx > 0 && ' · '}
+              {d.overflow < 0 && <span style={{ color: d.color }}>◀ </span>}
               <span style={{ color: d.color, fontWeight: 600 }}>{d.symbol}</span>{' '}
               {d.bps > 0 ? `+${Math.round(d.bps)}` : Math.round(d.bps)}
+              {d.overflow > 0 && <span style={{ color: d.color }}> ▶</span>}
             </span>
           ))}
         </span>

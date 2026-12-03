@@ -50,7 +50,7 @@ export function getIssuerMeta(id: string): IssuerMeta {
 }
 
 export type InstrumentCategory = 'Tech' | 'Crypto-Proxy' | 'ETF' | 'Commodity';
-export type SessionType = 'weekend' | 'holiday_weekend' | 'overnight';
+export type SessionType = 'weekend' | 'holiday_weekend' | 'holiday' | 'overnight';
 export type SessionStatus = 'scheduled' | 'live' | 'settled';
 export type MarketRegime =
   | 'REGULAR_HOURS'
@@ -199,6 +199,7 @@ export interface SessionSummary {
   editorialSummary: string | null;
   aggregateVolumeUsd: number;
   meanRealizedTlpBps: number | null;
+  medianRealizedTlpBps: number | null;
   peakDispersionBps: number | null;
   medianFragilityRatio: number | null;
   tickerCount: number;
@@ -269,6 +270,7 @@ export interface TermStructureBucket {
   avgDurationHours: number;
   meanAbsDriftBps: number | null;
   meanRealizedTlpBps: number | null;
+  medianRealizedTlpBps: number | null;
   meanPeakDispersionBps: number | null;
   medianFragilityRatio: number | null;
   totalVolumeUsd: number;

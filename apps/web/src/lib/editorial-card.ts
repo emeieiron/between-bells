@@ -335,12 +335,12 @@ export function renderEditorialCardCanvas(
           : `Vol σ = ${(stripRow.volatility30dAnn * 100).toFixed(1)}% ann.`,
     },
     {
-      label: '1% IMPACT THRESHOLD',
+      label: '1% DEPTH FLOOR',
       value: formatUsd(stripRow.costToMove1PctUsd, true),
       sub:
         stripRow.empiricalImpactBpsPer10k !== null
-          ? `Observed ${stripRow.empiricalImpactBpsPer10k.toFixed(1)} bps / $10k`
-          : 'Standardized 50/50 floor',
+          ? `Observed λ ${stripRow.empiricalImpactBpsPer10k.toFixed(1)} bps/$10k`
+          : 'Full-range 50/50 AMM bound',
     },
   ];
 

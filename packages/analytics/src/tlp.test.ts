@@ -14,6 +14,8 @@ import {
   decomposeOpeningSettlement,
   estimateConstantProductSlippageBps,
   filterMeaningfulCandles,
+  getClosureTradingDayEquiv,
+  isIssuerSpecificDepeg,
   matchG1TrackedPool,
   overlayLiveQuotesOnStripRow,
 } from './tlp.js';
@@ -305,5 +307,34 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     expect(peak).not.toBeNull();
     expect(peak!.priceUsd).toBe(630.2); // Real $850 trade (+19.7 bps), NOT the $0.0175 dust spike at $605.18 (-378 bps)
     expect(Math.abs(peak!.driftBps)).toBeLessThan(30);
+  });
+
+  it('distinguishes mid-week holiday trading-day equiv and single-issuer AMZNx depegs', () => {
+    expect(getClosureTradingDayEquiv('overnight', 17.5)).toBeLessThan(
+      getClosureTradingDayEquiv('holiday', 41.5)
+    );
+    expect(getClosureTradingDayEquiv('holiday', 41.5)).toBeLessThan(
+      getClosureTradingDayEquiv('weekend', 65.5)
+    );
+
+    const amznDepegRow = {
+      isDualIssuer: true,
+      officialOpenUsd: 256.69,
+      issuers: [
+        { preOpenPriceUsd: 241.28 }, // xStocks AMZNx: -600 bps vs open
+        { preOpenPriceUsd: 255.76 }, // Backpack AMZN: -36 bps vs open (tracks NYSE parity)
+      ],
+    } as unknown as StripRow;
+    expect(isIssuerSpecificDepeg(amznDepegRow)).toBe(true);
+
+    const broadOvershootRow = {
+      isDualIssuer: true,
+      officialOpenUsd: 100.0,
+      issuers: [
+        { preOpenPriceUsd: 103.0 }, // +300 bps
+        { preOpenPriceUsd: 102.6 }, // +260 bps (both issuers overshot together)
+      ],
+    } as unknown as StripRow;
+    expect(isIssuerSpecificDepeg(broadOvershootRow)).toBe(false);
   });
 });

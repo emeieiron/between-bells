@@ -112,8 +112,8 @@ export function DispatchesSection({
                   >
                     <div className="flex gap-4 font-mono-tabular text-[11px]">
                       <span>
-                        <span style={{ color: 'var(--ink-muted)' }}>Mean TLP </span>
-                        <strong>{formatBps(s.meanRealizedTlpBps, false)}</strong>
+                        <span style={{ color: 'var(--ink-muted)' }}>Med TLP </span>
+                        <strong>{formatBps(s.medianRealizedTlpBps ?? s.meanRealizedTlpBps, false)}</strong>
                       </span>
                       <span>
                         <span style={{ color: 'var(--ink-muted)' }}>Peak Split </span>
@@ -154,18 +154,19 @@ export function DispatchesSection({
                 TLP Term Structure by Closure Length
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-                Theory predicts off-hours dislocation and reversal cost widen with closure horizon (√τ). Live Solana empirical means across settled sessions:
+                Theory predicts off-hours dislocation scales with closure horizon (√τ). Empirical medians across settled Solana sessions (early archive; converges as more closures settle):
               </p>
 
               <div className="mt-4 space-y-3">
                 {termStructure.map((b) => {
+                  const primaryTlp = b.medianRealizedTlpBps ?? b.meanRealizedTlpBps;
                   const maxTlp = Math.max(
-                    30,
-                    ...termStructure.map((x) => x.meanRealizedTlpBps ?? 0)
+                    25,
+                    ...termStructure.map((x) => x.medianRealizedTlpBps ?? x.meanRealizedTlpBps ?? 0)
                   );
                   const barPct =
-                    b.meanRealizedTlpBps !== null
-                      ? Math.min(100, (b.meanRealizedTlpBps / maxTlp) * 100)
+                    primaryTlp !== null
+                      ? Math.min(100, (primaryTlp / maxTlp) * 100)
                       : 0;
                   return (
                     <div
@@ -187,8 +188,13 @@ export function DispatchesSection({
                       </div>
                       <div className="mt-2 grid grid-cols-3 gap-2 font-mono-tabular text-[11px]">
                         <div>
-                          <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Mean TLP</div>
-                          <strong>{formatBps(b.meanRealizedTlpBps, false)}</strong>
+                          <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Median TLP</div>
+                          <strong>{formatBps(primaryTlp, false)}</strong>
+                          {b.meanRealizedTlpBps !== null && (
+                            <div className="text-[9.5px]" style={{ color: 'var(--ink-faint)' }}>
+                              mean {b.meanRealizedTlpBps.toFixed(0)}
+                            </div>
+                          )}
                         </div>
                         <div>
                           <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Peak Split</div>

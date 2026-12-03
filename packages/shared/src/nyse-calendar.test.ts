@@ -8,9 +8,16 @@ import {
 } from './nyse-calendar.js';
 
 describe('NYSE Calendar (2026)', () => {
-  it('recognizes Thanksgiving holiday and Black Friday early close', () => {
+  it('recognizes Thanksgiving mid-week holiday and Black Friday early-close weekend separately', () => {
     expect(isTradingDay('2026-11-26')).toBe(false);
     expect(isTradingDay('2026-11-27')).toBe(true);
+
+    // Wed 16:00 ET -> Fri 09:30 ET = 41.5 hours (mid-week holiday, NOT lumped with 68.5h weekend)
+    const tg = getClosureWindowForCloseDate('2026-11-25');
+    expect(tg.openDate).toBe('2026-11-27');
+    expect(tg.sessionType).toBe('holiday');
+    expect(tg.durationHours).toBe(41.5);
+
     const bf = getClosureWindowForCloseDate('2026-11-27');
     expect(bf.openDate).toBe('2026-11-30');
     expect(bf.sessionType).toBe('holiday_weekend');

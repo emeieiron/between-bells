@@ -49,25 +49,39 @@ export function DisconnectStrip({
     });
   }, [rows, filter, sortBy]);
 
-  // Dynamic symmetric gauge scale so extreme overnight crypto-proxy moves don't crush normal equities
+  // Robust percentile gauge scale so extreme crypto-proxy moves (-17%) don't squash normal equities
+  // into the center rail; outliers past ±scaleBps render explicit overflow chevrons (◀/▶).
+  // When filtered to <= 4 rows (e.g. Crypto-Proxy tab), expands to full max for direct comparison.
   const scaleBps = useMemo(() => {
-    let maxVal = 150;
+    const rowPeaks: number[] = [];
     for (const r of filteredRows) {
+      let peak = 0;
       for (const iss of r.issuers) {
         if (iss.latestDriftBps !== null) {
-          maxVal = Math.max(maxVal, Math.abs(iss.latestDriftBps));
+          peak = Math.max(peak, Math.abs(iss.latestDriftBps));
         }
       }
       if (r.officialGapBps !== null) {
-        maxVal = Math.max(maxVal, Math.abs(r.officialGapBps));
+        peak = Math.max(peak, Math.abs(r.officialGapBps));
       }
+      if (peak > 0) rowPeaks.push(peak);
     }
-    // Cap scale cleanly at rounded editorial steps
-    if (maxVal <= 200) return 200;
-    if (maxVal <= 350) return 350;
-    if (maxVal <= 600) return 600;
-    if (maxVal <= 1000) return 1000;
-    return Math.ceil(maxVal / 250) * 250;
+    if (rowPeaks.length === 0) return 200;
+    rowPeaks.sort((a, b) => a - b);
+
+    const target =
+      rowPeaks.length <= 4
+        ? rowPeaks[rowPeaks.length - 1]
+        : rowPeaks[Math.floor((rowPeaks.length - 1) * 0.72)] * 1.2;
+
+    const clamped = Math.max(150, target);
+    if (clamped <= 200) return 200;
+    if (clamped <= 300) return 300;
+    if (clamped <= 400) return 400;
+    if (clamped <= 500) return 500;
+    if (clamped <= 750) return 750;
+    if (clamped <= 1000) return 1000;
+    return Math.ceil(clamped / 250) * 250;
   }, [filteredRows]);
 
   const filterPills: Array<{ id: FilterMode; label: string }> = [
@@ -169,7 +183,7 @@ export function DisconnectStrip({
             <option value="dispersion">Cross-Issuer Split</option>
             <option value="realizedTlp">Realized TLP (Overshoot)</option>
             <option value="volume">Off-Hours Volume</option>
-            <option value="fragility">Most Fragile (1% Impact)</option>
+            <option value="fragility">Most Fragile (1% Depth)</option>
           </select>
         </label>
       </div>
@@ -199,7 +213,7 @@ export function DisconnectStrip({
                 {session.status === 'settled' ? 'Realized TLP' : 'Primary Drift'}
               </th>
               <th scope="col" className="micro-label text-right">Issuer Split</th>
-              <th scope="col" className="micro-label text-right">1% Impact Floor</th>
+              <th scope="col" className="micro-label text-right">1% Depth Floor</th>
               <th scope="col" className="micro-label text-right">Off-Hours Vol</th>
               <th scope="col" className="micro-label text-right">Verdict</th>
             </tr>
@@ -332,7 +346,7 @@ export function DisconnectStrip({
                     )}
                   </td>
 
-                  <td data-label="1% Impact Floor" className="font-mono-tabular text-right whitespace-nowrap">
+                  <td data-label="1% Depth Floor" className="font-mono-tabular text-right whitespace-nowrap">
                     <div className="text-xs font-medium" style={{ color: 'var(--ink)' }}>
                       {formatUsd(row.costToMove1PctUsd, true)}
                     </div>

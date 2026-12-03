@@ -26,6 +26,7 @@ import {
   computePreOpenPrice,
   decomposeOpeningSettlement,
   filterMeaningfulCandles,
+  isIssuerSpecificDepeg,
   mean,
   median,
   round,
@@ -330,9 +331,13 @@ export class WorkerMetricsService {
   ): { headline: string; summary: string } {
     const totalVol = rows.reduce((a, r) => a + r.totalVolumeUsd, 0);
     const tlps = rows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
+    const medianTlp = median(tlps) ?? 0;
     const meanTlp = mean(tlps) ?? 0;
 
-    const biggestOvershoot = [...rows]
+    const depegRows = rows.filter((r) => isIssuerSpecificDepeg(r));
+    const marketWideRows = rows.filter((r) => !isIssuerSpecificDepeg(r));
+
+    const biggestOvershoot = [...marketWideRows]
       .filter((r) => r.realizedTlpBps !== null)
       .sort((a, b) => (b.realizedTlpBps ?? 0) - (a.realizedTlpBps ?? 0))[0];
     const widestSplit = [...rows]
@@ -354,14 +359,24 @@ export class WorkerMetricsService {
         ? `${biggestOvershoot.ticker} Leads ${Math.round(biggestOvershoot.realizedTlpBps!)} bps Snap-Back Across ${volStr} Off-Hours Tape`
         : discCount >= mirageCount
           ? `Solana Tape Tracks the Bell: ${discCount}/${rows.length} Tickers Validate Price Discovery`
-          : `${Math.round(meanTlp)} bps Mean Realized TLP Paid Across ${session.duration_hours}h Closure`;
+          : `${Math.round(medianTlp)} bps Median Realized TLP Paid Across ${session.duration_hours}h Closure`;
 
     const parts: string[] = [
-      `Across ${session.duration_hours} hours of closed NYSE/Nasdaq rails (${session.close_date} → ${session.open_date}), ${rows.length} Solana tokenized equities printed ${volStr} in tracked USDC volume with a mean Realized TLP of ${meanTlp.toFixed(1)} bps.`,
+      `Across ${session.duration_hours} hours of closed NYSE/Nasdaq rails (${session.close_date} → ${session.open_date}), ${rows.length} Solana tokenized equities printed ${volStr} in tracked USDC volume with a median Realized TLP of ${medianTlp.toFixed(1)} bps (mean ${meanTlp.toFixed(1)} bps).`,
     ];
     if (biggestOvershoot && (biggestOvershoot.realizedTlpBps ?? 0) > 0) {
       parts.push(
-        `${biggestOvershoot.ticker} posted the steepest opening reversal at ${biggestOvershoot.realizedTlpBps!.toFixed(0)} bps (${biggestOvershoot.verdict.replace('_', ' ').toLowerCase()}).`
+        `${biggestOvershoot.ticker} posted the steepest broad opening reversal at ${biggestOvershoot.realizedTlpBps!.toFixed(0)} bps (${biggestOvershoot.verdict.replace('_', ' ').toLowerCase()}).`
+      );
+    }
+    if (depegRows.length > 0) {
+      const topDepeg = [...depegRows].sort(
+        (a, b) => (b.realizedTlpBps ?? 0) - (a.realizedTlpBps ?? 0)
+      )[0];
+      const primSym = topDepeg.issuers[0]?.tokenSymbol ?? topDepeg.ticker;
+      const altLabel = getIssuerMeta(topDepeg.issuers[1]?.issuer ?? 'backpack').shortLabel;
+      parts.push(
+        `Separately, ${primSym} traded at a ${Math.round(topDepeg.realizedTlpBps ?? 0)} bps issuer-specific discount vs. ${altLabel} and NYSE.`
       );
     }
     if (widestSplit && (widestSplit.peakDispersionBps ?? 0) > 0) {
@@ -381,9 +396,11 @@ export class WorkerMetricsService {
 
   private buildSummaryFromRows(s: DbSession, rows: StripRow[]): SessionSummary {
     const aggregateVolumeUsd = rows.reduce((acc, r) => acc + r.totalVolumeUsd, 0);
-    const meanRealizedTlpBps = mean(
-      rows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null)
-    );
+    const tlpValues = rows
+      .map((r) => r.realizedTlpBps)
+      .filter((v): v is number => v !== null);
+    const meanRealizedTlpBps = mean(tlpValues);
+    const medianRealizedTlpBps = median(tlpValues);
     const disps = rows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
     const peakDispersionBps = disps.length > 0 ? Math.max(...disps) : null;
     const medianFragilityRatio = median(
@@ -418,6 +435,7 @@ export class WorkerMetricsService {
       editorialSummary: s.editorial_summary,
       aggregateVolumeUsd: Math.round(aggregateVolumeUsd),
       meanRealizedTlpBps: meanRealizedTlpBps !== null ? round(meanRealizedTlpBps, 1) : null,
+      medianRealizedTlpBps: medianRealizedTlpBps !== null ? round(medianRealizedTlpBps, 1) : null,
       peakDispersionBps: peakDispersionBps !== null ? round(peakDispersionBps, 1) : null,
       medianFragilityRatio: medianFragilityRatio !== null ? round(medianFragilityRatio, 2) : null,
       tickerCount: rows.length,
@@ -566,8 +584,9 @@ export class WorkerMetricsService {
 
     const order: Array<{ type: SessionType; label: string }> = [
       { type: 'overnight', label: 'Weeknight Overnight (~17.5h)' },
+      { type: 'holiday', label: 'Mid-Week Holiday (~41.5h)' },
       { type: 'weekend', label: 'Standard Weekend (~65.5h)' },
-      { type: 'holiday_weekend', label: 'Holiday Weekend (41h–68h+)' },
+      { type: 'holiday_weekend', label: 'Holiday Weekend (68h+)' },
     ];
 
     const buckets: TermStructureBucket[] = [];
@@ -597,6 +616,7 @@ export class WorkerMetricsService {
         avgDurationHours: round(avgDur, 1),
         meanAbsDriftBps: absDrifts.length ? round(mean(absDrifts)!, 1) : null,
         meanRealizedTlpBps: tlps.length ? round(mean(tlps)!, 1) : null,
+        medianRealizedTlpBps: tlps.length ? round(median(tlps)!, 1) : null,
         meanPeakDispersionBps: disps.length ? round(mean(disps)!, 1) : null,
         medianFragilityRatio: frags.length ? round(median(frags)!, 2) : null,
         totalVolumeUsd: Math.round(allRows.reduce((a, r) => a + r.totalVolumeUsd, 0)),

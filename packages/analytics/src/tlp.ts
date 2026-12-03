@@ -105,6 +105,7 @@ export function getClosureTradingDayEquiv(
   durationHours: number
 ): number {
   if (sessionType === 'overnight') return OVERNIGHT_TRADING_DAY_EQUIV;
+  if (sessionType === 'holiday') return 1.0;
   if (sessionType === 'holiday_weekend') {
     return WEEKEND_TRADING_DAY_EQUIV * (Math.max(durationHours, 65.5) / 65.5);
   }
@@ -505,4 +506,29 @@ export function overlayLiveQuotesOnStripRow(
     costToMove1PctUsd: issuers[0]?.costToMove1PctUsd ?? row.costToMove1PctUsd,
     liveDispersionBps,
   };
+}
+
+/**
+ * Detects an issuer-specific basis depeg on a settled dual-issuer row:
+ * primary issuer (e.g. xStocks AMZNx) deviated >= 200 bps from official open while a second
+ * Solana issuer (e.g. Backpack AMZN) tracked official open within <= 100 bps (and >= 200 bps
+ * closer than primary). Used so editorial headlines distinguish single-issuer depegs from
+ * broad Solana off-hours overshoots without censoring the underlying data.
+ */
+export function isIssuerSpecificDepeg(row: StripRow): boolean {
+  if (!row.isDualIssuer || row.officialOpenUsd === null || row.officialOpenUsd <= 0) return false;
+  const primaryPx = row.issuers[0]?.preOpenPriceUsd;
+  if (primaryPx === null || primaryPx === undefined || primaryPx <= 0) return false;
+  const primaryGapBps = Math.abs(((primaryPx - row.officialOpenUsd) / row.officialOpenUsd) * 10_000);
+  if (primaryGapBps < 200) return false;
+
+  for (let i = 1; i < row.issuers.length; i++) {
+    const altPx = row.issuers[i]?.preOpenPriceUsd;
+    if (altPx === null || altPx === undefined || altPx <= 0) continue;
+    const altGapBps = Math.abs(((altPx - row.officialOpenUsd) / row.officialOpenUsd) * 10_000);
+    if (altGapBps <= 100 && primaryGapBps - altGapBps >= 200) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -105,6 +105,9 @@ export function TickerDossierPage({
   const discoveryPct = stripRow.discoverySharePct ?? 0;
   const overshootPct =
     stripRow.discoverySharePct !== null ? Math.max(0, 100 - stripRow.discoverySharePct) : 0;
+  // Complement integer rounding guarantees displayed percentages always sum to exactly 100%
+  const discoveryInt = stripRow.discoverySharePct !== null ? Math.round(discoveryPct) : 0;
+  const overshootInt = stripRow.discoverySharePct !== null ? Math.max(0, 100 - discoveryInt) : 0;
 
   return (
     <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6">
@@ -252,10 +255,10 @@ export function TickerDossierPage({
               <div className="mt-4">
                 <div className="flex justify-between font-mono-tabular text-[11px] mb-1.5">
                   <span style={{ color: 'var(--positive)' }}>
-                    Confirmed Discovery: <strong>{discoveryPct.toFixed(0)}%</strong>
+                    Confirmed Discovery: <strong>{discoveryInt}%</strong>
                   </span>
                   <span style={{ color: 'var(--negative)' }}>
-                    Realized TLP Overshoot: <strong>{overshootPct.toFixed(0)}%</strong>
+                    Realized TLP Overshoot: <strong>{overshootInt}%</strong>
                   </span>
                 </div>
                 <div className="flex h-3 w-full overflow-hidden" style={{ backgroundColor: 'var(--surface-subtle)' }}>
@@ -360,7 +363,7 @@ export function TickerDossierPage({
         </div>
 
         {/* Right: Liquidity Fragility & Impact Explorer */}
-        <ImpactExplorer row={stripRow} theme={theme} />
+        <ImpactExplorer row={stripRow} isSettled={session.status === 'settled'} theme={theme} />
       </div>
 
       {/* Live / Archived Print Tape */}

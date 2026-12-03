@@ -29,10 +29,15 @@ export function HomePage({
   onSelectSession,
   onSelectTicker,
 }: HomePageProps) {
-  const meanAbsLiveDrift =
-    rows.length > 0
-      ? rows.reduce((a, r) => a + Math.abs(r.primaryDriftBps ?? 0), 0) / rows.length
-      : null;
+  const medianAbsLiveDrift = (() => {
+    const vals = rows
+      .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b);
+    if (vals.length === 0) return null;
+    const mid = Math.floor(vals.length / 2);
+    return vals.length % 2 === 1 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+  })();
 
   const medianPoolReserve = (() => {
     const vals = rows
@@ -88,17 +93,17 @@ export function HomePage({
 
             <div className="border-b p-4 lg:border-b-0 lg:border-r" style={{ borderColor: 'var(--rule)' }}>
               <div className="micro-label">
-                {activeSession.status === 'settled' ? 'Mean Realized TLP' : 'Mean Abs. Live Drift'}
+                {activeSession.status === 'settled' ? 'Median Realized TLP' : 'Median Abs. Live Drift'}
               </div>
               <div className="font-mono-tabular mt-1.5 text-2xl font-semibold">
                 {activeSession.status === 'settled'
-                  ? formatBps(activeSession.meanRealizedTlpBps, false)
-                  : formatBps(meanAbsLiveDrift, false)}
+                  ? formatBps(activeSession.medianRealizedTlpBps ?? activeSession.meanRealizedTlpBps, false)
+                  : formatBps(medianAbsLiveDrift, false)}
               </div>
               <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
                 {activeSession.status === 'settled'
-                  ? 'Overshoot reversed at 09:30 ET open'
-                  : `Live vs. ${activeSession.closeDate} official close`}
+                  ? `Mean ${formatBps(activeSession.meanRealizedTlpBps, false)} across ${activeSession.tickerCount} tickers`
+                  : `Live median vs. ${activeSession.closeDate} close`}
               </div>
             </div>
 

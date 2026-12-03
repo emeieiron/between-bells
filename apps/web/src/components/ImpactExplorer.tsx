@@ -5,16 +5,17 @@ import { formatUsd } from '../lib/format';
 
 interface ImpactExplorerProps {
   row: StripRow;
+  isSettled: boolean;
   theme: 'light' | 'dark';
 }
 
-function estimateSlippageBps(tradeSizeUsd: number, reserveUsd: number, feeBps = 25): number {
+function estimateConstantProductBoundBps(tradeSizeUsd: number, reserveUsd: number, feeBps = 25): number {
   if (!reserveUsd || reserveUsd <= 0) return 10_000;
   const halfReserve = 0.5 * reserveUsd;
   return (tradeSizeUsd / (halfReserve + tradeSizeUsd)) * 10_000 + feeBps;
 }
 
-export function ImpactExplorer({ row, theme }: ImpactExplorerProps) {
+export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
   const [tradeSize, setTradeSize] = useState(25_000);
 
   return (
@@ -82,8 +83,13 @@ export function ImpactExplorer({ row, theme }: ImpactExplorerProps) {
           const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
           const offRes = iss.offHoursMedianReserveUsd ?? iss.reserveUsd ?? 0;
           const wkRes = iss.weekdayMedianReserveUsd;
-          const offSlip = estimateSlippageBps(tradeSize, offRes);
-          const wkSlip = wkRes ? estimateSlippageBps(tradeSize, wkRes) : null;
+          const offBound = estimateConstantProductBoundBps(tradeSize, offRes);
+          const wkBound = wkRes ? estimateConstantProductBoundBps(tradeSize, wkRes) : null;
+          const obsEstBps =
+            iss.empiricalImpactBpsPer10k !== null
+              ? iss.empiricalImpactBpsPer10k * (tradeSize / 10_000)
+              : null;
+          const isPreArchive = isSettled && iss.tradeCount === 0;
 
           return (
             <div
@@ -118,43 +124,47 @@ export function ImpactExplorer({ row, theme }: ImpactExplorerProps) {
               <div className="mt-2.5 grid grid-cols-3 gap-2 font-mono-tabular text-xs">
                 <div>
                   <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
-                    Est. Off-Hours Slip
+                    AMM Stress Bound
                   </div>
                   <strong
                     style={{
-                      color: offSlip >= 150 ? 'var(--negative)' : offSlip >= 75 ? 'var(--amber)' : 'var(--ink)',
+                      color: offBound >= 150 ? 'var(--amber)' : 'var(--ink)',
                     }}
                   >
-                    {offSlip < 9999 ? `${offSlip.toFixed(0)} bps` : '—'}
+                    {offBound < 9999 ? `≤ ${offBound.toFixed(0)} bps` : '—'}
                   </strong>
-                  {wkSlip !== null && (
-                    <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                      vs {wkSlip.toFixed(0)} bps wkday
-                    </div>
-                  )}
+                  <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                    {wkBound !== null ? `vs ≤${wkBound.toFixed(0)} wkday` : '50/50 upper bound'}
+                  </div>
                 </div>
 
                 <div>
                   <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
-                    1% Impact Floor
+                    1% Depth Floor
                   </div>
                   <strong>{formatUsd(iss.costToMove1PctUsd, true)}</strong>
                   <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                    50/50 AMM floor
+                    full-range AMM
                   </div>
                 </div>
 
                 <div>
                   <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
-                    Observed Impact
+                    Observed Est.
                   </div>
                   <strong>
-                    {iss.empiricalImpactBpsPer10k !== null
-                      ? `${iss.empiricalImpactBpsPer10k.toFixed(1)} bps`
-                      : 'Calibrating'}
+                    {obsEstBps !== null
+                      ? `${obsEstBps.toFixed(1)} bps`
+                      : isPreArchive
+                        ? 'No swap tape'
+                        : 'Calibrating'}
                   </strong>
                   <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                    per $10k swap
+                    {iss.empiricalImpactBpsPer10k !== null
+                      ? `λ ${iss.empiricalImpactBpsPer10k.toFixed(1)}/$10k`
+                      : isPreArchive
+                        ? 'pre-archive session'
+                        : 'needs ≥6 × $1K swaps'}
                   </div>
                 </div>
               </div>
@@ -164,7 +174,7 @@ export function ImpactExplorer({ row, theme }: ImpactExplorerProps) {
       </div>
 
       <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-        <strong>Method note:</strong> Observed impact is measured directly from consecutive live Solana swap prints (Kyle&apos;s λ proxy). The simulator shows the transparent 50/50 constant-product depth floor + pool fee; active CLMM ticks can tighten near-spot execution while thinning rapidly outside active range.
+        <strong>Method note:</strong> AMM Stress Bound models total pool TVL as full-range 50/50 constant-product depth + 25 bps fee — a conservative worst-case ceiling if active CLMM ticks exhaust. Observed Est. scales signed Kyle&apos;s λ from live ≥$1K swaps to reflect actual near-spot CLMM execution.
       </p>
     </div>
   );

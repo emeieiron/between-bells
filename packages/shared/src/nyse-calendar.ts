@@ -154,7 +154,7 @@ export function getClosureWindowForCloseDate(closeDate: string): ClosureWindow {
   } else if (durationHours >= 48) {
     sessionType = 'weekend';
   } else if (durationHours >= 36) {
-    sessionType = 'holiday_weekend';
+    sessionType = 'holiday';
   }
 
   // Dark window: after-hours ends at 20:00 ET (17:00 ET on early close days)
@@ -275,7 +275,9 @@ export function getMarketClockState(nowUnixSec = Math.floor(Date.now() / 1000)):
 
   const isWeekend =
     activeClosure !== null &&
-    (activeClosure.sessionType === 'weekend' || activeClosure.sessionType === 'holiday_weekend');
+    (activeClosure.sessionType === 'weekend' ||
+      activeClosure.sessionType === 'holiday_weekend' ||
+      activeClosure.sessionType === 'holiday');
 
   const nyTimeLabel = `${String(ny.hour).padStart(2, '0')}:${String(ny.minute).padStart(2, '0')}:${String(ny.second).padStart(2, '0')} ET`;
 
