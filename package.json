@@ -13,7 +13,7 @@
     "build": "pnpm --filter @between-bells/shared build && pnpm --filter @between-bells/analytics build && pnpm --filter @between-bells/server build && pnpm --filter @between-bells/web build && pnpm --filter @between-bells/worker typecheck",
     "deploy:cf": "pnpm build && pnpm --filter @between-bells/worker run deploy",
     "start": "pnpm --filter @between-bells/server start",
-    "test": "pnpm --filter @between-bells/shared test && pnpm --filter @between-bells/analytics test",
+    "test": "pnpm --filter @between-bells/shared test && pnpm --filter @between-bells/analytics test && vitest run services/worker/test",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

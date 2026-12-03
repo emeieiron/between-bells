@@ -12,6 +12,7 @@ import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js
 import {
   handleTelegramUpdate,
   postOpeningSettlementToTelegram,
+  syncTelegramBotConfig,
   type TgUpdate,
 } from './telegram.js';
 
@@ -384,6 +385,16 @@ app.post('/api/v1/telegram/broadcast', async (c) => {
     Boolean(body.force)
   );
   return c.json({ ok: result.sent, sessionId: targetId, error: result.error ?? null }, result.sent ? 200 : 502);
+});
+
+app.post('/api/v1/telegram/sync', async (c) => {
+  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
+  const provided = c.req.header('x-telegram-bot-api-secret-token');
+  if (!expected || !provided || provided !== expected) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  const result = await syncTelegramBotConfig(c.env);
+  return c.json(result, result.ok ? 200 : 502);
 });
 
 // ============================================================================

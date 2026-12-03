@@ -4,6 +4,12 @@ import type { D1Store } from './d1-store.js';
 import type { WorkerMetricsService, LiveQuoteSnapshot } from './metrics-service.js';
 import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
 import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
+import {
+  BETWEEN_BELLS_WIDGET_HTML,
+  buildWidgetCaption,
+  buildWidgetStateForQuery,
+  serializeWidgetState,
+} from './telegram-widget.js';
 
 export interface TelegramEnv {
   DB: D1Database;
@@ -110,6 +116,193 @@ async function tgSendPhoto(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+async function tgSendWidget(
+  botToken: string,
+  chatId: string | number,
+  html: string,
+  chatData: string,
+  caption: string,
+  keyboard?: InlineKeyboard
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendWidget`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        html,
+        chat_data: chatData,
+        caption: caption.slice(0, 1020),
+        parse_mode: 'HTML',
+        allow_queries: true,
+        ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+      }),
+      signal: AbortSignal.timeout(9_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function tgEditMessageWidgetData(
+  botToken: string,
+  target: { chatId?: number; messageId?: number; inlineMessageId?: string },
+  chatData: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const payload: Record<string, unknown> = { chat_data: chatData };
+    if (target.inlineMessageId) {
+      payload.inline_message_id = target.inlineMessageId;
+    } else if (target.chatId !== undefined && target.messageId !== undefined) {
+      payload.chat_id = target.chatId;
+      payload.message_id = target.messageId;
+    } else {
+      return { ok: false, error: 'Missing widget message coordinates' };
+    }
+
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/editMessageWidgetData`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      if (body.includes('message is not modified')) return { ok: true };
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function tgAnswerWidgetQuery(
+  botToken: string,
+  widgetQueryId: string,
+  data?: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/answerWidgetQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        widget_query_id: widgetQueryId,
+        ...(data !== undefined ? { data } : {}),
+      }),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Syncs Telegram bot commands and webhook configuration (including Bot API 10.4 widget_query)
+ * directly using encrypted Worker secrets without exposing raw tokens externally.
+ */
+export async function syncTelegramBotConfig(env: TelegramEnv): Promise<{
+  ok: boolean;
+  commandsOk: boolean;
+  webhookOk: boolean;
+  webhookInfo: {
+    url?: string;
+    pending_update_count?: number;
+    allowed_updates?: string[];
+    last_error_message?: string;
+  } | null;
+  error?: string;
+}> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) {
+    return {
+      ok: false,
+      commandsOk: false,
+      webhookOk: false,
+      webhookInfo: null,
+      error: 'Telegram secrets not configured',
+    };
+  }
+  const base = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
+  const commands = [
+    { command: 'widget', description: 'Interactive in-chat live terminal (DM)' },
+    { command: 'tape', description: 'Live off-hours tape summary + chart card' },
+    { command: 'check', description: 'Ticker chart, CEX vs DEX depth & RWA Perp' },
+    { command: 'split', description: 'xStocks vs Backpack cross-issuer spreads' },
+    { command: 'intraday', description: 'Wall St spot vs Solana DEX RWA basis' },
+    { command: 'rwa', description: 'CoinGecko tokenized stocks macro & perps' },
+    { command: 'help', description: 'Show all Between Bells bot commands' },
+  ];
+
+  const [cmdRes, whRes] = await Promise.all([
+    fetch(`${base}/setMyCommands`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commands }),
+      signal: AbortSignal.timeout(8_000),
+    }),
+    fetch(`${base}/setWebhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: `${PUBLIC_ORIGIN}/api/v1/telegram/webhook`,
+        secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+        allowed_updates: ['message', 'widget_query', 'shared_widget_query'],
+      }),
+      signal: AbortSignal.timeout(8_000),
+    }),
+  ]);
+
+  const infoRes = await fetch(`${base}/getWebhookInfo`, {
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+
+  let webhookInfo: {
+    url?: string;
+    pending_update_count?: number;
+    allowed_updates?: string[];
+    last_error_message?: string;
+  } | null = null;
+  if (infoRes?.ok) {
+    const parsed = (await infoRes.json().catch(() => null)) as {
+      ok?: boolean;
+      result?: {
+        url?: string;
+        pending_update_count?: number;
+        allowed_updates?: string[];
+        last_error_message?: string;
+      };
+    } | null;
+    if (parsed?.result) {
+      webhookInfo = {
+        url: parsed.result.url,
+        pending_update_count: parsed.result.pending_update_count,
+        allowed_updates: parsed.result.allowed_updates,
+        last_error_message: parsed.result.last_error_message,
+      };
+    }
+  }
+
+  return {
+    ok: cmdRes.ok && whRes.ok,
+    commandsOk: cmdRes.ok,
+    webhookOk: whRes.ok,
+    webhookInfo,
+    ...(cmdRes.ok && whRes.ok
+      ? {}
+      : { error: `commands=${cmdRes.status} webhook=${whRes.status}` }),
+  };
 }
 
 function buildSettlementCaption(summary: SessionSummary, rows: StripRow[]): {
@@ -397,7 +590,8 @@ export async function checkAndPostMicrostructureAlerts(
 }
 
 // ============================================================================
-// Interactive Telegram Bot Webhook Handler (/tape, /check, /split, /intraday, /rwa)
+// Interactive Telegram Bot Webhook Handler (/widget, /tape, /check, /split, /intraday, /rwa)
+// + Bot API 10.4 widget_query live updates
 // ============================================================================
 
 interface TgMessage {
@@ -405,9 +599,89 @@ interface TgMessage {
   text?: string;
 }
 
+export interface TgWidgetQuery {
+  id: string;
+  from: { id: number; first_name?: string; username?: string };
+  chat?: { id: number; type: string };
+  message_id?: number;
+  inline_message_id?: string;
+  chat_instance?: string;
+  chat_type?: string;
+  data: string;
+  widget_id?: string;
+}
+
 export interface TgUpdate {
   update_id?: number;
   message?: TgMessage;
+  widget_query?: TgWidgetQuery;
+  shared_widget_query?: TgWidgetQuery;
+}
+
+async function sendInteractiveWidgetToChat(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  liveQuotes: Record<string, LiveQuoteSnapshot>,
+  chatId: number,
+  chatType: string,
+  rawArg: string
+): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+
+  // Production Bot API 10.4 currently restricts sendWidget to private chats with the bot
+  if (chatType !== 'private') {
+    const startParam = rawArg ? `widget_${rawArg}` : 'widget';
+    await tgSendMessage(
+      env.TELEGRAM_BOT_TOKEN,
+      chatId,
+      `<b>⚡ Interactive In-Chat Widget</b>\nTelegram currently enables live HTML widgets inside private chats with the bot. Tap below to open the interactive terminal in DM (or use <code>/tape</code> / <code>/check NVDA</code> right here).`,
+      [[{ text: 'Open In-Chat Widget in DM →', url: `https://t.me/between_bells_bot?start=${startParam}` }]]
+    );
+    return;
+  }
+
+  let initialCmd = 't';
+  if (rawArg) {
+    if (rawArg === 'INTRADAY' || rawArg === 'BASIS') {
+      initialCmd = 'i';
+    } else if (rawArg === 'SPLITS' || rawArg === 'SPLIT') {
+      initialCmd = 's';
+    } else if (rawArg === 'RWA') {
+      initialCmd = 'r';
+    } else {
+      const inst = await store.getInstrument(rawArg);
+      if (inst) {
+        initialCmd = `k:${inst.ticker}`;
+      }
+    }
+  }
+
+  const state = await buildWidgetStateForQuery(env, store, metrics, liveQuotes, initialCmd);
+  const chatData = serializeWidgetState(state);
+  const caption = buildWidgetCaption(state);
+
+  const res = await tgSendWidget(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    BETWEEN_BELLS_WIDGET_HTML,
+    chatData,
+    caption
+  );
+
+  if (!res.ok) {
+    console.error(
+      JSON.stringify({
+        event: 'tg_send_widget_error',
+        error: res.error ?? 'unknown',
+      })
+    );
+    await tgSendMessage(
+      env.TELEGRAM_BOT_TOKEN,
+      chatId,
+      `Could not launch the interactive widget right now (${escHtml(res.error ?? 'API error')}). Try <code>/tape</code> or <code>/check NVDA</code> in the meantime.`
+    );
+  }
 }
 
 export async function handleTelegramUpdate(
@@ -418,6 +692,57 @@ export async function handleTelegramUpdate(
   update: TgUpdate
 ): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN) return;
+
+  // 1. Handle Bot API 10.4 Widget Queries (interactive taps & private-chat Auto refreshes)
+  const wq = update.widget_query ?? update.shared_widget_query;
+  if (wq) {
+    try {
+      const state = await buildWidgetStateForQuery(env, store, metrics, liveQuotes, wq.data || 't');
+      const stateJson = serializeWidgetState(state);
+
+      // Answer query immediately with fresh state AND persist chat_data to the message in-place
+      const tasks: Array<Promise<{ ok: boolean; error?: string }>> = [
+        tgAnswerWidgetQuery(env.TELEGRAM_BOT_TOKEN, wq.id, stateJson),
+      ];
+      if (update.widget_query) {
+        if (wq.inline_message_id) {
+          tasks.push(
+            tgEditMessageWidgetData(
+              env.TELEGRAM_BOT_TOKEN,
+              { inlineMessageId: wq.inline_message_id },
+              stateJson
+            )
+          );
+        } else if (wq.chat?.id !== undefined && wq.message_id !== undefined) {
+          tasks.push(
+            tgEditMessageWidgetData(
+              env.TELEGRAM_BOT_TOKEN,
+              { chatId: wq.chat.id, messageId: wq.message_id },
+              stateJson
+            )
+          );
+        }
+      }
+      const results = await Promise.all(tasks);
+      for (const r of results) {
+        if (!r.ok) {
+          console.warn(JSON.stringify({ event: 'tg_widget_query_warn', error: r.error }));
+        }
+      }
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'tg_widget_query_error',
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+      // Always answer within 15s so the client does not stall until TIMEOUT
+      await tgAnswerWidgetQuery(env.TELEGRAM_BOT_TOKEN, wq.id);
+    }
+    return;
+  }
+
+  // 2. Handle Interactive Slash Commands
   const msg = update.message;
   if (!msg?.text) return;
 
@@ -426,8 +751,25 @@ export async function handleTelegramUpdate(
 
   const parts = rawText.split(/\s+/);
   const cmd = parts[0].split('@')[0].toLowerCase();
-  const arg = (parts[1] ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const rawParam = parts[1] ?? '';
+  const arg = rawParam.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const chatId = msg.chat.id;
+
+  // Support deep link /start widget or /start widget_NVDA
+  if (cmd === '/start' && rawParam.toLowerCase().startsWith('widget')) {
+    const deepArg = rawParam
+      .slice(6)
+      .replace(/^_+/, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    await sendInteractiveWidgetToChat(env, store, metrics, liveQuotes, chatId, msg.chat.type, deepArg);
+    return;
+  }
+
+  if (cmd === '/widget' || cmd === '/terminal' || cmd === '/w') {
+    await sendInteractiveWidgetToChat(env, store, metrics, liveQuotes, chatId, msg.chat.type, arg);
+    return;
+  }
 
   if (cmd === '/start' || cmd === '/help') {
     const help = [
@@ -435,6 +777,7 @@ export async function handleTelegramUpdate(
       `Empirical market-microstructure monitor measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities (powered by CoinGecko Pro + Jupiter).`,
       '',
       `<b>Commands:</b>`,
+      `• <code>/widget</code> or <code>/widget NVDA</code> — Interactive in-chat live terminal (Bot API 10.4 HTML widget with SVG sparkline, CEX vs. DEX depth &amp; live auto-refresh)`,
       `• <code>/tape</code> — Live off-hours tape summary + PNG chart card`,
       `• <code>/check NVDA</code> — Ticker chart card, CEX vs. Solana DEX ±2% depth &amp; 24/7 RWA Perp OI`,
       `• <code>/split</code> — Widest xStocks vs. Backpack cross-issuer spreads &amp; depegs`,
