@@ -8,6 +8,7 @@ interface PrintTapeProps {
   issuers: string[];
   isLive: boolean;
   freshTxHashes: Set<string>;
+  topTraderAddresses?: Set<string>;
   theme: 'light' | 'dark';
 }
 
@@ -16,6 +17,7 @@ export function PrintTape({
   issuers,
   isLive,
   freshTxHashes,
+  topTraderAddresses,
   theme,
 }: PrintTapeProps) {
   const [issuerFilter, setIssuerFilter] = useState<string>('ALL');
@@ -150,6 +152,8 @@ export function PrintTape({
                 const meta = getIssuerMeta(p.issuer ?? 'xstocks');
                 const issuerColor = theme === 'dark' ? meta.colorInk : meta.colorPaper;
                 const isWhale = p.volumeUsd >= 2500;
+                const isTopTrader =
+                  Boolean(p.makerAddress && topTraderAddresses?.has(p.makerAddress));
                 const isFresh = freshTxHashes.has(`${p.txHash}-${p.poolAddress}`);
 
                 return (
@@ -183,6 +187,15 @@ export function PrintTape({
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap font-semibold">
                       {formatUsd(p.volumeUsd, false)}
+                      {isTopTrader && (
+                        <span
+                          className="ml-1.5 border px-1 py-0.2 text-[9px] uppercase"
+                          style={{ borderColor: 'var(--positive)', color: 'var(--positive)' }}
+                          title="Matched CoinGecko Top Realized PnL Trader wallet"
+                        >
+                          TOP TRADER
+                        </span>
+                      )}
                       {isWhale && (
                         <span
                           className="ml-1.5 border px-1 py-0.2 text-[9px] uppercase"

@@ -110,7 +110,7 @@ export function MarketClock({
               color: 'var(--ink-muted)',
               borderRadius: '2px',
             }}
-            title={wsConnected ? 'CoinGecko WebSocket streaming live' : 'CoinGecko REST cache'}
+            title={wsConnected ? 'CoinGecko 4-channel WebSocket streaming live (Trade, Price, OHLCV, PoolStats)' : 'CoinGecko Pro REST cache'}
           >
             <span
               className="inline-block h-1.5 w-1.5 rounded-full"

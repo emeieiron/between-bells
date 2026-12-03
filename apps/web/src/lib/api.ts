@@ -1,12 +1,14 @@
 import type {
   DossierResponse,
   IntradayBasisResponse,
+  RwaEcosystemResponse,
   SessionSummary,
   SseEvent,
   StatusResponse,
   StripRow,
   TermStructureBucket,
   TickerHistoryResponse,
+  TickerIntelligenceResponse,
 } from '@between-bells/shared';
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -22,8 +24,15 @@ export const api = {
   getSessions: () => fetchJson<{ sessions: SessionSummary[] }>('/api/v1/sessions'),
   getTermStructure: () => fetchJson<{ buckets: TermStructureBucket[] }>('/api/v1/term-structure'),
   getIntradayBasis: () => fetchJson<IntradayBasisResponse>('/api/v1/intraday'),
+  getRwaEcosystem: () => fetchJson<RwaEcosystemResponse>('/api/v1/rwa/ecosystem'),
   getTickerHistory: (ticker: string) =>
     fetchJson<TickerHistoryResponse>(`/api/v1/tickers/${encodeURIComponent(ticker)}/history`),
+  getTickerIntelligence: (ticker: string, refPriceUsd?: number | null) => {
+    const qs = refPriceUsd && refPriceUsd > 0 ? `?refPrice=${encodeURIComponent(refPriceUsd.toFixed(4))}` : '';
+    return fetchJson<TickerIntelligenceResponse>(
+      `/api/v1/tickers/${encodeURIComponent(ticker)}/intelligence${qs}`
+    );
+  },
   getSessionStrip: (sessionId: string) =>
     fetchJson<{ session: SessionSummary; rows: StripRow[] }>(
       `/api/v1/sessions/${encodeURIComponent(sessionId)}/strip`
@@ -58,6 +67,8 @@ export function subscribeLiveStream(onEvent: (ev: SseEvent) => void): () => void
   es.addEventListener('heartbeat', handle);
   es.addEventListener('swap_print', handle);
   es.addEventListener('price_tick', handle);
+  es.addEventListener('pool_stats', handle);
+  es.addEventListener('ohlcv_tick', handle);
 
   return () => {
     es.close();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   IntradayBasisResponse,
+  RwaEcosystemResponse,
   SessionSummary,
   SseEvent,
   StatusResponse,
@@ -19,6 +20,8 @@ type RouteState =
   | { view: 'dossier'; sessionId: string; ticker: string };
 
 export type PriceTickEvent = Extract<SseEvent, { type: 'price_tick' }>;
+export type PoolStatsEvent = Extract<SseEvent, { type: 'pool_stats' }>;
+export type OhlcvTickEvent = Extract<SseEvent, { type: 'ohlcv_tick' }>;
 
 function parseRoute(pathname: string): RouteState {
   const dossierMatch = pathname.match(/^\/session\/([^/]+)\/([^/]+)\/?$/);
@@ -64,6 +67,7 @@ export function App() {
   const [rows, setRows] = useState<StripRow[]>([]);
   const [termStructure, setTermStructure] = useState<TermStructureBucket[]>([]);
   const [intraday, setIntraday] = useState<IntradayBasisResponse | null>(null);
+  const [rwaEcosystem, setRwaEcosystem] = useState<RwaEcosystemResponse | null>(null);
 
   const [stripLoading, setStripLoading] = useState(false);
   const [stripError, setStripError] = useState<string | null>(null);
@@ -73,6 +77,8 @@ export function App() {
   const [livePrints, setLivePrints] = useState<SwapPrint[]>([]);
   const [freshTxHashes, setFreshTxHashes] = useState<Set<string>>(new Set());
   const [latestPriceTick, setLatestPriceTick] = useState<PriceTickEvent | null>(null);
+  const [poolStatsByTicker, setPoolStatsByTicker] = useState<Record<string, PoolStatsEvent>>({});
+  const [latestOhlcvTick, setLatestOhlcvTick] = useState<OhlcvTickEvent | null>(null);
 
   const activeSessionRef = useRef<SessionSummary | null>(null);
   activeSessionRef.current = activeSession;
@@ -143,13 +149,20 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     setBootstrapError(null);
-    Promise.all([api.getStatus(), api.getSessions(), api.getTermStructure(), api.getIntradayBasis().catch(() => null)])
-      .then(([st, sessRes, tsRes, intra]) => {
+    Promise.all([
+      api.getStatus(),
+      api.getSessions(),
+      api.getTermStructure(),
+      api.getIntradayBasis().catch(() => null),
+      api.getRwaEcosystem().catch(() => null),
+    ])
+      .then(([st, sessRes, tsRes, intra, rwaEco]) => {
         if (cancelled) return;
         setStatus(st);
         setSessions(sessRes.sessions);
         setTermStructure(tsRes.buckets);
         if (intra) setIntraday(intra);
+        if (rwaEco) setRwaEcosystem(rwaEco);
 
         setSelectedSessionId((prev) => {
           if (route.view !== 'home') return route.sessionId;
@@ -233,6 +246,16 @@ export function App() {
           });
         }, 2000);
         flashTimersRef.current.set(flashKey, timerId);
+        return;
+      }
+
+      if (ev.type === 'pool_stats') {
+        setPoolStatsByTicker((prev) => ({ ...prev, [ev.ticker]: ev }));
+        return;
+      }
+
+      if (ev.type === 'ohlcv_tick') {
+        setLatestOhlcvTick(ev);
         return;
       }
 
@@ -376,6 +399,7 @@ export function App() {
           rows={rows}
           termStructure={termStructure}
           intraday={intraday}
+          rwaEcosystem={rwaEcosystem}
           loading={stripLoading}
           error={bootstrapError ?? stripError}
           onRetry={() => setReloadNonce((n) => n + 1)}
@@ -391,6 +415,8 @@ export function App() {
           livePrints={livePrints}
           freshTxHashes={freshTxHashes}
           latestPriceTick={latestPriceTick}
+          livePoolStats={poolStatsByTicker[route.ticker] ?? null}
+          latestOhlcvTick={latestOhlcvTick}
           onSelectSession={(sid) =>
             navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(route.ticker)}`)
           }

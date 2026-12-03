@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type {
   IntradayBasisResponse,
+  RwaEcosystemResponse,
   SessionSummary,
   StatusResponse,
   StripRow,
@@ -10,6 +11,7 @@ import { formatBps, formatUsd } from '../lib/format';
 import { DisconnectStrip } from '../components/DisconnectStrip';
 import { DispatchesSection } from '../components/DispatchesSection';
 import { IntradayBasisStrip } from '../components/IntradayBasisStrip';
+import { RwaEcosystemBar } from '../components/RwaEcosystemBar';
 
 interface HomePageProps {
   status: StatusResponse | null;
@@ -18,6 +20,7 @@ interface HomePageProps {
   rows: StripRow[];
   termStructure: TermStructureBucket[];
   intraday: IntradayBasisResponse | null;
+  rwaEcosystem: RwaEcosystemResponse | null;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -33,6 +36,7 @@ export function HomePage({
   rows,
   termStructure,
   intraday,
+  rwaEcosystem,
   loading,
   error,
   onRetry,
@@ -243,6 +247,11 @@ export function HomePage({
         selectedSessionId={activeSession?.sessionId ?? null}
         onSelectSession={onSelectSession}
       />
+
+      {/* Global CoinGecko RWA & 24/7 Perpetuals Ecosystem Context */}
+      {rwaEcosystem && (
+        <RwaEcosystemBar data={rwaEcosystem} onSelectTicker={onSelectTicker} />
+      )}
 
       {/* Editorial Colophon / Attribution */}
       <footer

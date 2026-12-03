@@ -1,5 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
-import { getMarketClockState, type SseEvent, type SwapPrint } from '@between-bells/shared';
+import {
+  getMarketClockState,
+  type PoolWindowStats,
+  type SseEvent,
+  type SwapPrint,
+} from '@between-bells/shared';
 import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
 import { D1Store, type DbPool } from './d1-store.js';
 import type { LiveQuoteSnapshot } from './metrics-service.js';
@@ -35,6 +40,17 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
   private refCloseByTicker = new Map<string, number>();
   private loadedSessionId: string | null = null;
   private liveQuotes = new Map<string, LiveQuoteSnapshot>();
+  private livePoolStats = new Map<
+    string,
+    {
+      poolAddress: string;
+      ticker: string;
+      issuer: string;
+      ts: number;
+      m5: PoolWindowStats;
+      h1: PoolWindowStats;
+    }
+  >();
 
   private printBuffer: SwapPrint[] = [];
   private wsMsgCountSinceFlush = 0;
@@ -119,6 +135,11 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         ts: q.ts,
       };
       initialChunks.push(`event: price_tick\ndata: ${JSON.stringify(tick)}\n\n`);
+    }
+
+    for (const st of this.livePoolStats.values()) {
+      const ev: SseEvent = { type: 'pool_stats', ...st };
+      initialChunks.push(`event: pool_stats\ndata: ${JSON.stringify(ev)}\n\n`);
     }
 
     this.ctx.waitUntil(
@@ -300,18 +321,19 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         this.scheduleReconnect();
       });
 
-      ws.send(
-        JSON.stringify({
-          command: 'subscribe',
-          identifier: JSON.stringify({ channel: 'OnchainTrade' }),
-        })
-      );
-      ws.send(
-        JSON.stringify({
-          command: 'subscribe',
-          identifier: JSON.stringify({ channel: 'OnchainSimpleTokenPrice' }),
-        })
-      );
+      for (const channel of [
+        'OnchainTrade',
+        'OnchainSimpleTokenPrice',
+        'OnchainPoolStats',
+        'OnchainOHLCV',
+      ]) {
+        ws.send(
+          JSON.stringify({
+            command: 'subscribe',
+            identifier: JSON.stringify({ channel }),
+          })
+        );
+      }
 
       console.log(
         JSON.stringify({
@@ -344,15 +366,23 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     if (msg.type === 'confirm_subscription' && typeof msg.identifier === 'string') {
       try {
         const idObj = JSON.parse(msg.identifier) as { channel?: string };
-        if (idObj.channel === 'OnchainTrade') {
+        if (
+          idObj.channel === 'OnchainTrade' ||
+          idObj.channel === 'OnchainPoolStats' ||
+          idObj.channel === 'OnchainOHLCV'
+        ) {
+          const payload: Record<string, unknown> = {
+            'network_id:pool_addresses': [...this.poolsByAddr.keys()].map((a) => `solana:${a}`),
+            action: 'set_pools',
+          };
+          if (idObj.channel === 'OnchainOHLCV') {
+            payload.interval = '5m';
+          }
           ws.send(
             JSON.stringify({
               command: 'message',
               identifier: msg.identifier,
-              data: JSON.stringify({
-                'network_id:pool_addresses': [...this.poolsByAddr.keys()].map((a) => `solana:${a}`),
-                action: 'set_pools',
-              }),
+              data: JSON.stringify(payload),
             })
           );
         } else if (idObj.channel === 'OnchainSimpleTokenPrice') {
@@ -475,6 +505,78 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         driftBps,
         reserveUsd: prev?.reserveUsd ?? null,
         ts,
+      });
+      return;
+    }
+
+    // Channel G5: OnchainPoolStats (rolling 5m / 1h buy-vs-sell orderflow & participant counts)
+    if (msg.c === 'G5' && typeof msg.pa === 'string') {
+      this.wsMsgCountSinceFlush += 1;
+      const pool = this.poolsByAddr.get(msg.pa);
+      if (!pool) return;
+
+      const parseWin = (raw: unknown): PoolWindowStats => {
+        const w = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        return {
+          buys: Number(w.b ?? 0) || 0,
+          sells: Number(w.s ?? 0) || 0,
+          buyers: Number(w.by ?? 0) || 0,
+          sellers: Number(w.sl ?? 0) || 0,
+          buyVolUsd: Math.round(Number(w.bvo ?? 0) || 0),
+          sellVolUsd: Math.round(Number(w.svo ?? 0) || 0),
+        };
+      };
+      const rawT = Number(msg.t);
+      const ts = Number.isFinite(rawT)
+        ? rawT > 1e12
+          ? Math.floor(rawT / 1000)
+          : Math.floor(rawT)
+        : Math.floor(Date.now() / 1000);
+      const snap = {
+        poolAddress: pool.pool_address,
+        ticker: pool.ticker,
+        issuer: pool.issuer,
+        ts,
+        m5: parseWin(msg.m5),
+        h1: parseWin(msg.h1),
+      };
+      this.livePoolStats.set(pool.pool_address, snap);
+      this.broadcast({ type: 'pool_stats', ...snap });
+      return;
+    }
+
+    // Channel G3: OnchainOHLCV (real-time live candlestick tick for active 5m bar)
+    if ((msg.c === 'G3' || msg.ch === 'G3') && typeof msg.pa === 'string') {
+      this.wsMsgCountSinceFlush += 1;
+      const pool = this.poolsByAddr.get(msg.pa);
+      if (!pool) return;
+
+      const open = Number(msg.o);
+      const high = Number(msg.h);
+      const low = Number(msg.l);
+      const close = Number(msg.c === 'G3' ? msg.cl ?? msg.cp ?? msg.p : msg.c);
+      const volumeUsd = Number(msg.v ?? 0);
+      const rawT = Number(msg.t);
+      if (!Number.isFinite(close) || close <= 0) return;
+
+      const ts = Number.isFinite(rawT)
+        ? rawT > 1e12
+          ? Math.floor(rawT / 1000)
+          : Math.floor(rawT)
+        : Math.floor(Date.now() / 1000);
+
+      this.broadcast({
+        type: 'ohlcv_tick',
+        poolAddress: pool.pool_address,
+        ticker: pool.ticker,
+        issuer: pool.issuer,
+        interval: typeof msg.i === 'string' ? msg.i : '5m',
+        ts,
+        open: Number.isFinite(open) && open > 0 ? open : close,
+        high: Number.isFinite(high) && high > 0 ? high : close,
+        low: Number.isFinite(low) && low > 0 ? low : close,
+        close,
+        volumeUsd: Number.isFinite(volumeUsd) && volumeUsd >= 0 ? volumeUsd : 0,
       });
     }
   }

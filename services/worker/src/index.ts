@@ -8,6 +8,7 @@ import { runCronIngestion } from './cron-ingestor.js';
 import { LiveTapeDO } from './live-tape-do.js';
 import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
 import { buildRssFeedXml } from './rss.js';
+import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 
 export { LiveTapeDO };
 
@@ -117,6 +118,7 @@ app.get('/api/v1/status', async (c) => {
         lastMessageTs: doStatus.lastMessageTs,
         subscribedPools: doStatus.subscribedPools || pools.length,
         subscribedTokens: doStatus.subscribedTokens || pools.length,
+        channels: ['OnchainTrade', 'OnchainSimpleTokenPrice', 'OnchainPoolStats', 'OnchainOHLCV'],
       },
       dataFreshnessTs: freshness,
       telemetryToday: telemetry,
@@ -162,6 +164,34 @@ app.get('/api/v1/tickers/:ticker/history', async (c) => {
       return c.json({ error: `Ticker '${ticker}' not found` }, 404);
     }
     return c.json(history, 200, { 'Cache-Control': 'public, max-age=30, s-maxage=60' });
+  });
+});
+
+app.get('/api/v1/tickers/:ticker/intelligence', async (c) => {
+  const ticker = c.req.param('ticker').toUpperCase();
+  const store = new D1Store(c.env.DB);
+  const inst = await store.getInstrument(ticker);
+  if (!inst) {
+    return c.json({ error: `Ticker '${ticker}' not found` }, 404);
+  }
+  return withEdgeCache(c.req.raw, c.executionCtx, 180, async () => {
+    const refRaw = Number(c.req.query('refPrice'));
+    const refPriceUsd = Number.isFinite(refRaw) && refRaw > 0 ? refRaw : null;
+    const data = await fetchTickerIntelligence(c.env, store, ticker, refPriceUsd);
+    if (!data) {
+      return c.json({ error: `Intelligence unavailable for '${ticker}'` }, 404);
+    }
+    return c.json(data, 200, { 'Cache-Control': 'public, max-age=60, s-maxage=180' });
+  });
+});
+
+app.get('/api/v1/rwa/ecosystem', async (c) => {
+  return withEdgeCache(c.req.raw, c.executionCtx, 300, async () => {
+    const store = new D1Store(c.env.DB);
+    const instruments = await store.getInstruments();
+    const tracked = new Set(instruments.map((i) => i.ticker.toUpperCase()));
+    const data = await fetchRwaEcosystem(c.env, tracked);
+    return c.json(data, 200, { 'Cache-Control': 'public, max-age=120, s-maxage=300' });
   });
 });
 

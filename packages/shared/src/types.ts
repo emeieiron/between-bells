@@ -382,6 +382,7 @@ export interface StatusResponse {
     lastMessageTs: number | null;
     subscribedPools: number;
     subscribedTokens: number;
+    channels?: string[];
   };
   dataFreshnessTs: number | null;
   telemetryToday: {
@@ -392,6 +393,15 @@ export interface StatusResponse {
   };
   trackedTickers: number;
   trackedPools: number;
+}
+
+export interface PoolWindowStats {
+  buys: number;
+  sells: number;
+  buyers: number;
+  sellers: number;
+  buyVolUsd: number;
+  sellVolUsd: number;
 }
 
 export type SseEvent =
@@ -406,4 +416,170 @@ export type SseEvent =
       driftBps: number | null;
       reserveUsd: number | null;
       ts: number;
+    }
+  | {
+      type: 'pool_stats';
+      poolAddress: string;
+      ticker: string;
+      issuer: IssuerId;
+      ts: number;
+      m5: PoolWindowStats;
+      h1: PoolWindowStats;
+    }
+  | {
+      type: 'ohlcv_tick';
+      poolAddress: string;
+      ticker: string;
+      issuer: IssuerId;
+      interval: string;
+      ts: number;
+      open: number;
+      high: number;
+      low: number;
+      close: number;
+      volumeUsd: number;
     };
+
+// ============================================================================
+// CoinGecko Pro Extended Intelligence (CEX/DEX, RWA Ecosystem, Traders, Perps)
+// ============================================================================
+
+export interface TickerVenueRow {
+  issuer: IssuerId;
+  tokenSymbol: string;
+  marketName: string;
+  marketId: string;
+  marketType: 'cex' | 'dex';
+  pair: string;
+  priceUsd: number;
+  basisVsRefBps: number | null;
+  spreadBps: number | null;
+  volume24hUsd: number;
+  depthUp2PctUsd: number | null;
+  depthDown2PctUsd: number | null;
+  trustScore: string | null;
+  tradeUrl: string | null;
+}
+
+export interface TickerMultiPoolRow {
+  issuer: IssuerId;
+  tokenSymbol: string;
+  poolAddress: string;
+  poolName: string;
+  dexId: string;
+  priceUsd: number | null;
+  reserveUsd: number;
+  volume24hUsd: number;
+  txCount24h: number;
+  isTrackedPrimary: boolean;
+}
+
+export interface TokenTopTrader {
+  issuer: IssuerId;
+  tokenSymbol: string;
+  address: string;
+  realizedPnlUsd: number;
+  avgBuyPriceUsd: number | null;
+  avgSellPriceUsd: number | null;
+  buyCount: number;
+  sellCount: number;
+  buyVolumeUsd: number;
+  sellVolumeUsd: number;
+  explorerUrl: string;
+}
+
+export interface TokenTopHolder {
+  rank: number;
+  address: string;
+  label: string | null;
+  percentage: number;
+  valueUsd: number;
+}
+
+export interface IssuerHolderAnalytics {
+  issuer: IssuerId;
+  tokenSymbol: string;
+  holderCount: number | null;
+  holderChange30dPct: number | null;
+  top10Pct: number | null;
+  history: Array<{ date: string; holders: number }>;
+  topHolders: TokenTopHolder[];
+}
+
+export interface PerpUnderlyingSnapshot {
+  id: string;
+  symbol: string;
+  name: string;
+  underlyingType: 'rwa' | 'coin';
+  priceUsd: number;
+  priceChange24hPct: number | null;
+  openInterestUsd: number;
+  oiChange1hPct: number | null;
+  oiChange24hPct: number | null;
+  fundingRatePct: number | null;
+  volume24hUsd: number;
+}
+
+export interface TickerIntelligenceResponse {
+  ticker: string;
+  asOfTs: number;
+  refPriceUsd: number | null;
+  cexVsDex: {
+    cexCount: number;
+    dexCount: number;
+    bestCexPriceUsd: number | null;
+    bestCexMarket: string | null;
+    bestCexSpreadBps: number | null;
+    bestDexPriceUsd: number | null;
+    bestDexSpreadBps: number | null;
+    totalCexDepth2PctUsd: number;
+    totalDexDepth2PctUsd: number;
+    cexVsSolanaDexBasisBps: number | null;
+    venues: TickerVenueRow[];
+  };
+  solanaPools: {
+    totalTvlUsd: number;
+    totalVolume24hUsd: number;
+    poolCount: number;
+    pools: TickerMultiPoolRow[];
+  };
+  topTraders: TokenTopTrader[];
+  holderAnalytics: IssuerHolderAnalytics[];
+  derivatives: {
+    equityPerp: PerpUnderlyingSnapshot | null;
+    cryptoStress: PerpUnderlyingSnapshot[];
+  };
+}
+
+export interface RwaIssuerOverview {
+  id: string;
+  name: string;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  change24hPct: number | null;
+  volumeSharePct: number;
+  trackedInBetweenBells: boolean;
+}
+
+export interface RwaTopStock {
+  id: string;
+  symbol: string;
+  name: string;
+  priceUsd: number;
+  marketCapUsd: number;
+  volume24hUsd: number;
+  change24hPct: number | null;
+  isTrackedHere: boolean;
+}
+
+export interface RwaEcosystemResponse {
+  asOfTs: number;
+  totalTokenizedStocksMcapUsd: number;
+  totalTokenizedStocksVol24hUsd: number;
+  totalTokenizedStocksChange24hPct: number | null;
+  totalRwaAssetsTracked: number;
+  totalRwaIssuersCount: number;
+  issuers: RwaIssuerOverview[];
+  topRwaStocks: RwaTopStock[];
+  rwaPerpLeaders: PerpUnderlyingSnapshot[];
+}

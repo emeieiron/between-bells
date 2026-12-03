@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
-import type { DossierResponse, SwapPrint, TickerHistoryResponse } from '@between-bells/shared';
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  DossierResponse,
+  SwapPrint,
+  TickerHistoryResponse,
+  TickerIntelligenceResponse,
+} from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
-import type { PriceTickEvent } from '../App';
+import type { OhlcvTickEvent, PoolStatsEvent, PriceTickEvent } from '../App';
 import { api } from '../lib/api';
 import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
 import { SnapBackChart } from '../components/SnapBackChart';
@@ -9,6 +14,7 @@ import { ImpactExplorer } from '../components/ImpactExplorer';
 import { PrintTape } from '../components/PrintTape';
 import { EditorialCardDialog } from '../components/EditorialCardDialog';
 import { TickerScorecard } from '../components/TickerScorecard';
+import { TickerIntelModules } from '../components/TickerIntelModules';
 
 interface TickerDossierPageProps {
   sessionId: string;
@@ -17,6 +23,8 @@ interface TickerDossierPageProps {
   livePrints: SwapPrint[];
   freshTxHashes: Set<string>;
   latestPriceTick: PriceTickEvent | null;
+  livePoolStats: PoolStatsEvent | null;
+  latestOhlcvTick: OhlcvTickEvent | null;
   onSelectSession: (sessionId: string) => void;
   onBack: () => void;
 }
@@ -28,11 +36,15 @@ export function TickerDossierPage({
   livePrints,
   freshTxHashes,
   latestPriceTick,
+  livePoolStats,
+  latestOhlcvTick,
   onSelectSession,
   onBack,
 }: TickerDossierPageProps) {
   const [dossier, setDossier] = useState<DossierResponse | null>(null);
   const [history, setHistory] = useState<TickerHistoryResponse | null>(null);
+  const [intel, setIntel] = useState<TickerIntelligenceResponse | null>(null);
+  const [intelLoading, setIntelLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showBand, setShowBand] = useState(true);
   const [cardModalOpen, setCardModalOpen] = useState(false);
@@ -57,16 +69,80 @@ export function TickerDossierPage({
   useEffect(() => {
     let cancelled = false;
     setHistory(null);
+    setIntel(null);
+    setIntelLoading(true);
     api
       .getTickerHistory(ticker)
       .then((res) => {
         if (!cancelled) setHistory(res);
       })
       .catch(() => {});
+    api
+      .getTickerIntelligence(ticker)
+      .then((res) => {
+        if (!cancelled) setIntel(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIntelLoading(false);
+      });
     return () => {
       cancelled = true;
     };
   }, [ticker]);
+
+  // Propagate real-time CoinGecko G3 (OnchainOHLCV) 5m candle ticks onto live SnapBackChart
+  useEffect(() => {
+    if (!latestOhlcvTick) return;
+    setDossier((prev) => {
+      if (!prev || prev.session.status !== 'live' || prev.stripRow.ticker !== latestOhlcvTick.ticker) {
+        return prev;
+      }
+      const bucketTs = Math.floor(latestOhlcvTick.ts / 300) * 300;
+      const driftBps =
+        Math.round(
+          ((latestOhlcvTick.close - prev.stripRow.refCloseUsd) / prev.stripRow.refCloseUsd) *
+            10_000 *
+            100
+        ) / 100;
+      const series = [...prev.series];
+      const last = series[series.length - 1];
+      if (last && Math.abs(last.ts - bucketTs) < 300) {
+        series[series.length - 1] = {
+          ...last,
+          issuers: {
+            ...last.issuers,
+            [latestOhlcvTick.issuer]: {
+              priceUsd: Math.round(latestOhlcvTick.close * 10000) / 10000,
+              driftBps,
+              volumeUsd: Math.round(latestOhlcvTick.volumeUsd),
+            },
+          },
+        };
+      } else if (last && bucketTs > last.ts) {
+        series.push({
+          ...last,
+          ts: bucketTs,
+          issuers: {
+            ...last.issuers,
+            [latestOhlcvTick.issuer]: {
+              priceUsd: Math.round(latestOhlcvTick.close * 10000) / 10000,
+              driftBps,
+              volumeUsd: Math.round(latestOhlcvTick.volumeUsd),
+            },
+          },
+        });
+      } else {
+        return prev;
+      }
+      return { ...prev, series };
+    });
+  }, [latestOhlcvTick]);
+
+  const topTraderAddresses = useMemo(
+    () => new Set((intel?.topTraders ?? []).map((t) => t.address)),
+    [intel?.topTraders]
+  );
 
   // Propagate real-time SSE price_tick updates into live dossiers so header marks never freeze
   useEffect(() => {
@@ -446,12 +522,23 @@ export function TickerDossierPage({
         />
       )}
 
+      {/* CoinGecko Pro Multi-Venue CEX/DEX, Perps, Top Traders, 30d Holders & All Solana Pools */}
+      <TickerIntelModules
+        intel={intel}
+        loading={intelLoading}
+        ticker={stripRow.ticker}
+        category={stripRow.category}
+        livePoolStats={livePoolStats}
+        theme={theme}
+      />
+
       {/* Live / Archived Print Tape */}
       <PrintTape
         prints={mergedPrints}
         issuers={stripRow.issuers.map((i) => i.issuer)}
         isLive={session.status === 'live'}
         freshTxHashes={freshTxHashes}
+        topTraderAddresses={topTraderAddresses}
         theme={theme}
       />
 
