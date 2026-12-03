@@ -179,11 +179,11 @@ export function TickerDossierPage({
   return (
     <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6">
       {/* Top Breadcrumb & Media Action Bar */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={onBack}
-          className="font-mono-tabular cursor-pointer border px-3 py-1.5 text-xs font-medium"
+          className="font-mono-tabular self-start cursor-pointer border px-3 py-1.5 text-xs font-medium"
           style={{
             borderRadius: '2px',
             borderColor: 'var(--rule)',
@@ -194,11 +194,11 @@ export function TickerDossierPage({
           ← Back to The Tape
         </button>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
             onClick={() => setCardModalOpen(true)}
-            className="font-mono-tabular cursor-pointer border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider"
+            className="font-mono-tabular cursor-pointer border px-3.5 py-2 sm:py-1.5 text-xs font-semibold uppercase tracking-wider text-center"
             style={{
               borderRadius: '2px',
               borderColor: 'var(--rule-strong)',
@@ -212,7 +212,7 @@ export function TickerDossierPage({
           <a
             href={api.getNotebookUrl(session.sessionId, stripRow.ticker)}
             download={`between-bells-${stripRow.ticker}-${session.sessionId}.ipynb`}
-            className="font-mono-tabular inline-block border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider no-underline"
+            className="font-mono-tabular inline-flex items-center justify-center border px-3.5 py-2 sm:py-1.5 text-xs font-semibold uppercase tracking-wider no-underline text-center"
             style={{
               borderRadius: '2px',
               borderColor: 'var(--rule-strong)',
@@ -227,11 +227,11 @@ export function TickerDossierPage({
 
       {/* Dossier Masthead Header */}
       <header
-        className="mb-6 border-y-2 py-5 flex flex-wrap items-end justify-between gap-4"
+        className="mb-6 border-y-2 py-4 sm:py-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"
         style={{ borderColor: 'var(--rule-strong)' }}
       >
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="micro-label">
               {stripRow.exchange} · {stripRow.category} · {session.label} ({session.durationHours}H)
             </span>
@@ -243,7 +243,10 @@ export function TickerDossierPage({
             </span>
           </div>
 
-          <h1 className="font-serif-editorial mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+          <h1
+            className="font-serif-editorial mt-2 font-bold tracking-tight"
+            style={{ fontSize: 'clamp(1.75rem, 1.25rem + 2vw, 2.35rem)', lineHeight: 1.15 }}
+          >
             {stripRow.ticker}{' '}
             <span className="font-normal" style={{ color: 'var(--ink-muted)' }}>
               — {stripRow.name}
@@ -252,34 +255,34 @@ export function TickerDossierPage({
         </div>
 
         {/* Official Reference Anchors */}
-        <div className="flex flex-wrap gap-6 font-mono-tabular">
-          <div>
-            <div className="micro-label">Prior Close (S_c)</div>
-            <div className="mt-0.5 text-xl font-semibold">{formatUsd(stripRow.refCloseUsd)}</div>
+        <div className="grid grid-cols-3 gap-3 sm:flex sm:flex-wrap sm:gap-6 font-mono-tabular">
+          <div className="min-w-0">
+            <div className="micro-label">Prior Close</div>
+            <div className="mt-0.5 text-base sm:text-xl font-semibold">{formatUsd(stripRow.refCloseUsd)}</div>
             <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>{session.closeDate}</div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="micro-label">
-              {stripRow.officialOpenUsd !== null ? 'Official Open (S_o)' : 'Live Primary Mark'}
+              {stripRow.officialOpenUsd !== null ? 'Official Open' : 'Live Mark'}
             </div>
-            <div className="mt-0.5 text-xl font-semibold">
+            <div className="mt-0.5 text-base sm:text-xl font-semibold">
               {stripRow.officialOpenUsd !== null
                 ? formatUsd(stripRow.officialOpenUsd)
                 : formatUsd(stripRow.issuers[0]?.latestPriceUsd)}
             </div>
             <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
               {stripRow.officialGapBps !== null
-                ? `Wall St Gap ${formatPctFromBps(stripRow.officialGapBps)}`
-                : `Live Drift ${formatBps(stripRow.primaryDriftBps)}`}
+                ? `Gap ${formatPctFromBps(stripRow.officialGapBps)}`
+                : `Drift ${formatBps(stripRow.primaryDriftBps)}`}
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="micro-label">
-              30d Annualized <span className="normal-case">σ</span>
+              30d <span className="normal-case">σ</span>
             </div>
-            <div className="mt-0.5 text-xl font-semibold">
+            <div className="mt-0.5 text-base sm:text-xl font-semibold">
               {(stripRow.volatility30dAnn * 100).toFixed(1)}%
             </div>
             <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>

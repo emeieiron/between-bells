@@ -101,8 +101,8 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
                 borderRadius: '2px',
               }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                   <span
                     className="inline-block h-2.5 w-2.5 shrink-0"
                     style={{
@@ -116,12 +116,12 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
                     {iss.tokenSymbol} · {iss.dexId}
                   </span>
                 </div>
-                <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                <span className="font-mono-tabular text-[11px] shrink-0" style={{ color: 'var(--ink-muted)' }}>
                   Pool TVL {formatUsd(iss.reserveUsd, true)}
                 </span>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-2 font-mono-tabular text-xs">
+              <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-2 font-mono-tabular text-xs">
                 <div>
                   <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
                     AMM Stress Bound

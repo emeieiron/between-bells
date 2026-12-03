@@ -175,12 +175,12 @@ export function DisconnectStrip({
           })}
         </div>
 
-        <label className="flex items-center gap-2 text-[11px]">
-          <span className="micro-label">Sort by</span>
+        <label className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 text-[11px]">
+          <span className="micro-label shrink-0">Sort by</span>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortMode)}
-            className="font-mono-tabular cursor-pointer border px-2 py-1 text-[11px]"
+            className="font-mono-tabular flex-1 sm:flex-none cursor-pointer border px-2 py-1 text-[11px]"
             style={{
               borderRadius: '2px',
               borderColor: 'var(--rule)',
@@ -295,7 +295,7 @@ export function DisconnectStrip({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] truncate max-w-[165px]" style={{ color: 'var(--ink-muted)' }}>
+                        <div className="text-[11px] truncate max-w-[260px] md:max-w-[165px]" style={{ color: 'var(--ink-muted)' }}>
                           {row.name}
                         </div>
                       </a>

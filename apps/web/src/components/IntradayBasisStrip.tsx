@@ -92,7 +92,7 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
                     <button
                       type="button"
                       onClick={() => onSelectTicker(row.ticker)}
-                      className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
+                      className="row-trigger block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
                     >
                       <div className="flex items-baseline gap-2">
                         <span className="font-mono-tabular text-sm font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
@@ -102,7 +102,7 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
                           {row.category}
                         </span>
                       </div>
-                      <div className="text-[11px] truncate max-w-[190px]" style={{ color: 'var(--ink-muted)' }}>
+                      <div className="text-[11px] truncate max-w-[260px] md:max-w-[190px]" style={{ color: 'var(--ink-muted)' }}>
                         {row.name}
                       </div>
                     </button>

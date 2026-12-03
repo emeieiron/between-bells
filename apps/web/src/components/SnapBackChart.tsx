@@ -489,8 +489,11 @@ export function SnapBackChart({
             </div>
           </>
         ) : (
-          <div className="flex w-full items-center justify-between gap-2" style={{ color: 'var(--ink-muted)' }}>
-            <span>Move pointer or focus chart + use ←/→ arrow keys to inspect 5m intervals, volume, and global sessions.</span>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2" style={{ color: 'var(--ink-muted)' }}>
+            <span>
+              <span className="hidden sm:inline">Move pointer or focus chart + use ←/→ arrow keys to inspect 5m intervals, volume, and global sessions.</span>
+              <span className="sm:hidden">Swipe chart horizontally or tap any interval to inspect marks &amp; volume.</span>
+            </span>
             <span className="shrink-0">
               {series.length} bars{hasTrueDark ? ' · True Dark shaded' : ' · CME futures open'}
             </span>
@@ -498,25 +501,32 @@ export function SnapBackChart({
         )}
       </div>
 
-      {/* Main SVG Plot + Aligned Global Session Rail */}
+      {/* Main SVG Plot + Aligned Global Session Rail (horizontally scrollable on narrow phones so labels remain legible) */}
       {series.length < 2 ? (
         <div
-          className="flex h-[280px] items-center justify-center font-mono-tabular text-xs"
+          className="flex h-[240px] sm:h-[280px] items-center justify-center font-mono-tabular text-xs"
           style={{ color: 'var(--ink-muted)' }}
         >
           Awaiting 5-minute candle history for this session...
         </div>
       ) : (
-        <svg
-          viewBox={`0 0 ${W} ${H + RAIL_H}`}
-          className="w-full h-auto select-none touch-pan-y"
+        <div
           tabIndex={0}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverIdx(null)}
-          onKeyDown={handleKeyDown}
-          role="application"
-          aria-label={`Interactive Snap-Back chart for ${stripRow.ticker} during ${session.label}. Use Left and Right arrow keys to scrub intervals.`}
+          role="region"
+          aria-label={`Scrollable Snap-Back chart area for ${stripRow.ticker}`}
+          className="overflow-x-auto -mx-1 px-1"
         >
+          <svg
+            viewBox={`0 0 ${W} ${H + RAIL_H}`}
+            className="w-full min-w-[620px] sm:min-w-0 h-auto select-none touch-pan-y"
+            tabIndex={0}
+            onPointerDown={handlePointerMove}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHoverIdx(null)}
+            onKeyDown={handleKeyDown}
+            role="application"
+            aria-label={`Interactive Snap-Back chart for ${stripRow.ticker} during ${session.label}. Use Left and Right arrow keys to scrub intervals.`}
+          >
           <defs>
             <pattern
               id="dark-window-hatch"
@@ -877,6 +887,7 @@ export function SnapBackChart({
             })}
           </g>
         </svg>
+        </div>
       )}
     </div>
   );

@@ -107,7 +107,7 @@ export function DispatchesSection({
                   </div>
 
                   <div
-                    className="mt-4 flex items-center justify-between border-t pt-3"
+                    className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
                     style={{ borderColor: 'var(--rule)' }}
                   >
                     <div className="flex gap-4 font-mono-tabular text-[11px]">

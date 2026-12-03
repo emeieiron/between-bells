@@ -80,75 +80,78 @@ export function HomePage({
           </span>
         </div>
 
-        <h1 className="font-serif-editorial mt-3 text-4xl font-bold tracking-tight sm:text-5xl">
+        <h1
+          className="font-serif-editorial mt-3 font-bold tracking-tight"
+          style={{ fontSize: 'clamp(2rem, 1.4rem + 2.5vw, 3.1rem)', lineHeight: 1.08 }}
+        >
           Between Bells
         </h1>
 
-        <p className="font-serif-editorial mt-2 max-w-3xl text-lg italic leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+        <p className="font-serif-editorial mt-2 max-w-3xl text-base sm:text-lg italic leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
           Measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities when NYSE and Nasdaq are closed — separating genuine 24/7 price discovery from thin-liquidity overshoots that snap back at the opening bell.
         </p>
 
         {/* 4-Cell Architectural KPI Ribbon */}
         {activeSession && (
           <div
-            className="mt-6 grid grid-cols-2 border lg:grid-cols-4"
+            className="mt-5 sm:mt-6 grid grid-cols-2 border lg:grid-cols-4"
             style={{
               borderColor: 'var(--rule)',
               backgroundColor: 'var(--surface)',
               borderRadius: '2px',
             }}
           >
-            <div className="border-b border-r p-4 lg:border-b-0" style={{ borderColor: 'var(--rule)' }}>
+            <div className="border-b border-r p-3 sm:p-4 lg:border-b-0 min-w-0" style={{ borderColor: 'var(--rule)' }}>
               <div className="micro-label">Off-Hours Volume</div>
-              <div className="font-mono-tabular mt-1.5 text-2xl font-semibold">
+              <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold">
                 {formatUsd(activeSession.aggregateVolumeUsd, true)}
               </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                {activeSession.tickerCount} tickers · {activeSession.dualIssuerCount} dual-issuer pairs
+              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                {activeSession.tickerCount} tickers · {activeSession.dualIssuerCount} dual-issuer
               </div>
             </div>
 
-            <div className="border-b p-4 lg:border-b-0 lg:border-r" style={{ borderColor: 'var(--rule)' }}>
+            <div className="border-b p-3 sm:p-4 lg:border-b-0 lg:border-r min-w-0" style={{ borderColor: 'var(--rule)' }}>
               <div className="micro-label">
                 {activeSession.status === 'settled' ? 'Median Realized TLP' : 'Median Abs. Live Drift'}
               </div>
-              <div className="font-mono-tabular mt-1.5 text-2xl font-semibold">
+              <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold">
                 {activeSession.status === 'settled'
                   ? formatBps(activeSession.medianRealizedTlpBps ?? activeSession.meanRealizedTlpBps, false)
                   : formatBps(medianAbsLiveDrift, false)}
               </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
                 {activeSession.status === 'settled'
-                  ? `Mean ${formatBps(activeSession.meanRealizedTlpBps, false)} across ${activeSession.tickerCount} tickers`
+                  ? `Mean ${formatBps(activeSession.meanRealizedTlpBps, false)} (${activeSession.tickerCount} tickers)`
                   : `Live median vs. ${activeSession.closeDate} close`}
               </div>
             </div>
 
-            <div className="border-r p-4" style={{ borderColor: 'var(--rule)' }}>
+            <div className="border-r p-3 sm:p-4 min-w-0" style={{ borderColor: 'var(--rule)' }}>
               <div className="micro-label">Peak Cross-Issuer Split</div>
-              <div className="font-mono-tabular mt-1.5 text-2xl font-semibold" style={{ color: 'var(--amber)' }}>
+              <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold" style={{ color: 'var(--amber)' }}>
                 {formatBps(activeSession.peakDispersionBps, false)}
               </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                Widest xStocks vs. Backpack divergence
+              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                Widest xStocks vs. Backpack split
               </div>
             </div>
 
-            <div className="p-4">
+            <div className="p-3 sm:p-4 min-w-0">
               <div className="micro-label">
                 {activeSession.medianFragilityRatio !== null
                   ? 'Median Liquidity Fragility'
                   : 'Median Active Pool Depth'}
               </div>
-              <div className="font-mono-tabular mt-1.5 text-2xl font-semibold">
+              <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold">
                 {activeSession.medianFragilityRatio !== null
                   ? `${activeSession.medianFragilityRatio.toFixed(2)}×`
                   : formatUsd(medianPoolReserve, true)}
               </div>
-              <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
                 {activeSession.medianFragilityRatio !== null
                   ? 'Off-hours vs. weekday baseline'
-                  : `${status?.trackedPools ?? 23} verified Solana USDC pools`}
+                  : `${status?.trackedPools ?? 23} verified Solana pools`}
               </div>
             </div>
           </div>
@@ -158,12 +161,12 @@ export function HomePage({
       {/* Live Intraday RWA Basis / Off-Hours Closure Mode Switcher */}
       {intraday && intraday.rows.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
             <button
               type="button"
               onClick={() => setViewMode('closure')}
               aria-pressed={!showIntraday}
-              className="font-mono-tabular cursor-pointer px-3 py-1.5 text-[11px] font-medium border-0"
+              className="font-mono-tabular cursor-pointer px-3 py-2 sm:py-1.5 text-[11px] font-medium border-0 text-center"
               style={{
                 backgroundColor: !showIntraday ? 'var(--ink)' : 'transparent',
                 color: !showIntraday ? 'var(--bg)' : 'var(--ink-muted)',
@@ -175,13 +178,13 @@ export function HomePage({
               type="button"
               onClick={() => setViewMode('intraday')}
               aria-pressed={showIntraday}
-              className="font-mono-tabular cursor-pointer px-3 py-1.5 text-[11px] font-medium border-0"
+              className="font-mono-tabular cursor-pointer px-3 py-2 sm:py-1.5 text-[11px] font-medium border-0 text-center"
               style={{
                 backgroundColor: showIntraday ? 'var(--ink)' : 'transparent',
                 color: showIntraday ? 'var(--bg)' : 'var(--ink-muted)',
               }}
             >
-              {isRegularHours ? '● Live Intraday RWA Basis' : 'Intraday RWA Basis'}
+              {isRegularHours ? '● Live Intraday Basis' : 'Intraday RWA Basis'}
             </button>
           </div>
           {isRegularHours && !showIntraday && (
@@ -243,8 +246,12 @@ export function HomePage({
 
       {/* Editorial Colophon / Attribution */}
       <footer
-        className="mt-14 border-t pt-5 pb-10 flex flex-wrap items-center justify-between gap-4 text-[11px]"
-        style={{ borderColor: 'var(--rule)', color: 'var(--ink-muted)' }}
+        className="mt-14 border-t pt-5 flex flex-wrap items-center justify-between gap-4 text-[11px]"
+        style={{
+          borderColor: 'var(--rule)',
+          color: 'var(--ink-muted)',
+          paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom, 0px))',
+        }}
       >
         <div>
           <strong style={{ color: 'var(--ink)' }}>Between Bells</strong> · Read-only empirical market-microstructure monitor. No wallet connect, no swaps, no synthetic data.

@@ -120,14 +120,14 @@ export function EditorialCardDialog({
         onClose();
       }}
     >
-      <div className="p-5">
+      <div className="p-3.5 sm:p-5">
         <div
           className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"
           style={{ borderColor: 'var(--rule)' }}
         >
-          <div>
+          <div className="min-w-0">
             <span className="micro-label">Shareable Media Artifact · 1200×675 @ 2× DPI</span>
-            <h2 id="editorial-card-title" className="font-serif-editorial text-xl font-semibold mt-0.5">
+            <h2 id="editorial-card-title" className="font-serif-editorial text-lg sm:text-xl font-semibold mt-0.5">
               Editorial Card — {dossier.stripRow.ticker} ({dossier.session.label})
             </h2>
           </div>
@@ -155,8 +155,8 @@ export function EditorialCardDialog({
         </div>
 
         {/* Controls & Download */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setCardTheme((t) => (t === 'light' ? 'dark' : 'light'))}
@@ -168,7 +168,7 @@ export function EditorialCardDialog({
                 color: 'var(--ink)',
               }}
             >
-              Card Theme: {cardTheme === 'light' ? 'Editorial Paper' : 'Bloomberg Ink'}
+              Theme: {cardTheme === 'light' ? 'Paper' : 'Ink'}
             </button>
 
             <button
@@ -186,11 +186,11 @@ export function EditorialCardDialog({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCopyImage}
-              className="font-mono-tabular cursor-pointer border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider"
+              className="font-mono-tabular flex-1 sm:flex-none cursor-pointer border px-3.5 py-2 sm:py-1.5 text-xs font-semibold uppercase tracking-wider"
               style={{
                 borderRadius: '2px',
                 borderColor: 'var(--rule-strong)',
@@ -209,7 +209,7 @@ export function EditorialCardDialog({
               type="button"
               autoFocus
               onClick={handleDownload}
-              className="font-mono-tabular cursor-pointer border px-4 py-1.5 text-xs font-semibold uppercase tracking-wider"
+              className="font-mono-tabular flex-1 sm:flex-none cursor-pointer border px-4 py-2 sm:py-1.5 text-xs font-semibold uppercase tracking-wider"
               style={{
                 borderRadius: '2px',
                 borderColor: 'var(--rule-strong)',
@@ -217,7 +217,7 @@ export function EditorialCardDialog({
                 color: 'var(--bg)',
               }}
             >
-              Download High-DPI PNG
+              Download PNG
             </button>
           </div>
         </div>

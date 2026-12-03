@@ -128,7 +128,13 @@ export function TickerScorecard({
 
       {/* Trailing Session History Table */}
       {history.sessions.length > 0 && (
-        <div className="mt-4 overflow-x-auto border" style={{ borderColor: 'var(--rule)' }}>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="scorecard-heading"
+          className="mt-4 overflow-x-auto border"
+          style={{ borderColor: 'var(--rule)' }}
+        >
           <table className="w-full border-collapse font-mono-tabular text-xs">
             <thead>
               <tr className="border-b text-left" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--rule-strong)' }}>
