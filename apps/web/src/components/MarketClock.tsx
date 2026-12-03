@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react';
+import type { MarketClockState, SessionSummary } from '@between-bells/shared';
+import { formatCountdown, regimeLabel } from '../lib/format';
+
+interface MarketClockProps {
+  clock: MarketClockState | null;
+  wsConnected: boolean;
+  sessions: SessionSummary[];
+  selectedSessionId: string | null;
+  onSelectSession: (sessionId: string) => void;
+  onGoHome: () => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+}
+
+export function MarketClock({
+  clock,
+  wsConnected,
+  sessions,
+  selectedSessionId,
+  onSelectSession,
+  onGoHome,
+  theme,
+  onToggleTheme,
+}: MarketClockProps) {
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const secondsLeft = clock ? Math.max(0, clock.nextBellTs - nowSec) : 0;
+  const isClosed = clock?.isClosed ?? true;
+
+  // Show up to 4 top session pills (Live + Flagship Weekend + recent settled)
+  const sortedForTabs = [...sessions].sort((a, b) => {
+    if (a.status === 'live' && b.status !== 'live') return -1;
+    if (b.status === 'live' && a.status !== 'live') return 1;
+    const aIsWknd = a.sessionType !== 'overnight';
+    const bIsWknd = b.sessionType !== 'overnight';
+    if (aIsWknd !== bIsWknd) return aIsWknd ? -1 : 1;
+    return b.closeTs - a.closeTs;
+  });
+
+  const primaryPills = sortedForTabs.slice(0, 3);
+  const extraSessions = sortedForTabs.slice(3);
+
+  return (
+    <header
+      className="sticky top-0 z-30 border-b"
+      style={{
+        backgroundColor: 'var(--surface)',
+        borderColor: 'var(--rule-strong)',
+      }}
+    >
+      <div className="mx-auto flex max-w-[1320px] flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 px-4 py-2 sm:px-6">
+        {/* Left: Live Market Clock Status */}
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="font-serif-editorial text-sm sm:text-base font-bold tracking-tight whitespace-nowrap cursor-pointer bg-transparent border-0 p-0"
+            style={{ color: 'var(--ink)' }}
+          >
+            BETWEEN BELLS
+          </button>
+          <span style={{ color: 'var(--rule)' }}>|</span>
+          <div className="flex items-center gap-1.5 font-mono-tabular text-[10.5px] tracking-wide whitespace-nowrap">
+            <span
+              className="live-dot inline-block h-2 w-2 rounded-full shrink-0"
+              style={{
+                backgroundColor: isClosed ? 'var(--xstocks)' : 'var(--positive)',
+              }}
+              aria-hidden="true"
+            />
+            <span className="font-semibold" style={{ color: 'var(--ink)' }}>
+              {clock ? (isClosed ? `NYSE CLOSED · ${regimeLabel(clock.regime)}` : 'NYSE OPEN · LIVE BASIS') : 'SYNCING'}
+            </span>
+            {clock && (
+              <span className="hidden lg:inline" style={{ color: 'var(--ink-muted)' }}>
+                · {formatCountdown(secondsLeft)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Center: Session Switcher */}
+        <nav
+          aria-label="Session editions"
+          className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5"
+        >
+          {primaryPills.map((s) => {
+            const active = s.sessionId === selectedSessionId;
+            const shortTitle =
+              s.status === 'live'
+                ? 'LIVE TAPE'
+                : s.label.replace(' · Black Friday Wknd', ' · Black Fri').replace(' · Overnight', ' · Ovn');
+            return (
+              <button
+                key={s.sessionId}
+                type="button"
+                onClick={() => onSelectSession(s.sessionId)}
+                aria-pressed={active}
+                className="font-mono-tabular whitespace-nowrap shrink-0 cursor-pointer border px-2 py-1 text-[10.5px] font-medium transition-colors"
+                style={{
+                  borderRadius: '2px',
+                  borderColor: active ? 'var(--rule-strong)' : 'var(--rule)',
+                  backgroundColor: active ? 'var(--ink)' : 'transparent',
+                  color: active ? 'var(--bg)' : 'var(--ink-muted)',
+                }}
+              >
+                {s.status === 'live' && (
+                  <span
+                    className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle"
+                    style={{ backgroundColor: active ? 'var(--bg)' : 'var(--xstocks)' }}
+                  />
+                )}
+                {shortTitle}
+              </button>
+            );
+          })}
+          {extraSessions.length > 0 && (
+            <select
+              aria-label="More sessions"
+              value={extraSessions.some((s) => s.sessionId === selectedSessionId) ? selectedSessionId ?? '' : ''}
+              onChange={(e) => {
+                if (e.target.value) onSelectSession(e.target.value);
+              }}
+              className="font-mono-tabular shrink-0 cursor-pointer border px-2 py-1 text-[10.5px]"
+              style={{
+                borderRadius: '2px',
+                borderColor: 'var(--rule)',
+                backgroundColor: 'var(--surface)',
+                color: 'var(--ink-muted)',
+              }}
+            >
+              <option value="">Archive ({extraSessions.length})</option>
+              {extraSessions.map((s) => (
+                <option key={s.sessionId} value={s.sessionId}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </nav>
+
+        {/* Right: PAPER / INK Toggle & Attribution */}
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className="hidden xl:inline-flex items-center gap-1.5 font-mono-tabular text-[10px] tracking-wider uppercase px-2 py-1 border whitespace-nowrap"
+            style={{
+              borderColor: 'var(--rule)',
+              color: 'var(--ink-muted)',
+              borderRadius: '2px',
+            }}
+            title={wsConnected ? 'CoinGecko WebSocket streaming live' : 'CoinGecko REST cache'}
+          >
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: wsConnected ? 'var(--positive)' : 'var(--amber)' }}
+            />
+            COINGECKO
+          </span>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="font-mono-tabular whitespace-nowrap cursor-pointer border px-2 py-1 text-[10.5px] font-semibold tracking-wider uppercase"
+            style={{
+              borderRadius: '2px',
+              borderColor: 'var(--rule-strong)',
+              backgroundColor: 'transparent',
+              color: 'var(--ink)',
+            }}
+            aria-label={theme === 'light' ? 'Switch to Bloomberg Ink dark theme' : 'Switch to Editorial Paper light theme'}
+          >
+            {theme === 'light' ? 'PAPER / INK' : 'INK / PAPER'}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

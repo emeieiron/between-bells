@@ -1,0 +1,23 @@
+{
+  "name": "between-bells",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Between Bells — Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium on Solana tokenized equities when Wall Street is closed.",
+  "scripts": {
+    "discover": "pnpm --filter @between-bells/server discover",
+    "backfill": "pnpm --filter @between-bells/server backfill",
+    "smoke": "pnpm --filter @between-bells/server smoke",
+    "dev:server": "pnpm --filter @between-bells/server dev",
+    "dev:web": "pnpm --filter @between-bells/web dev",
+    "build": "pnpm --filter @between-bells/shared build && pnpm --filter @between-bells/analytics build && pnpm --filter @between-bells/server build && pnpm --filter @between-bells/web build",
+    "start": "pnpm --filter @between-bells/server start",
+    "test": "pnpm --filter @between-bells/shared test && pnpm --filter @between-bells/analytics test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
