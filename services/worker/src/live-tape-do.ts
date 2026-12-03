@@ -6,12 +6,17 @@ import type { LiveQuoteSnapshot } from './metrics-service.js';
 
 type WorkerEnv = Env & { COINGECKO_PRO_API_KEY: string };
 
+const MAX_SSE_CLIENTS = 250;
+const MAX_PRINT_BUFFER = 500;
+const SILENCE_WATCHDOG_MS = 35_000;
+
 /**
- * On-Demand Live Stream Durable Object:
+ * Hardened On-Demand Live Stream Durable Object:
  * - Opens a single upstream CoinGecko WebSocket ONLY while >= 1 browser SSE viewer is connected.
- * - Fans out sub-second OnchainTrade (G2) & OnchainSimpleTokenPrice (G1) events to all viewers.
- * - Flushes captured live swap prints to D1 in small batches.
- * - Automatically disconnects upstream WS 30s after the last viewer leaves (0 GB-s idle cost).
+ * - Enforces SSE viewer cap + writer.desiredSize backpressure protection (prevents slow-client OOM).
+ * - Exponential backoff + jitter on all upstream WS failure paths + 35s silent-socket watchdog.
+ * - Re-checks viewer count after D1 flushes in alarm() (no TOCTOU race) and re-queues prints on D1 error.
+ * - Refreshes session reference closes across 16:00 ET / 09:30 ET rollovers and emits wsConnected in heartbeats.
  */
 export class LiveTapeDO extends DurableObject<WorkerEnv> {
   private readonly clients = new Map<string, WritableStreamDefaultWriter<Uint8Array>>();
@@ -20,15 +25,20 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
   private upstreamWs: WebSocket | null = null;
   private upstreamConnected = false;
   private lastMessageTs: number | null = null;
+  private lastFrameMs = 0;
   private connecting = false;
+  private reconnectAttempt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   private poolsByAddr = new Map<string, DbPool>();
   private poolsByMint = new Map<string, DbPool>();
   private refCloseByTicker = new Map<string, number>();
+  private loadedSessionId: string | null = null;
   private liveQuotes = new Map<string, LiveQuoteSnapshot>();
 
   private printBuffer: SwapPrint[] = [];
   private wsMsgCountSinceFlush = 0;
+  private flushing = false;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -63,35 +73,60 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
   }
 
   public override async alarm(): Promise<void> {
-    if (this.clients.size === 0) {
-      await this.flushBuffers();
-      this.closeUpstream();
-      console.log(JSON.stringify({ event: 'do_idle_disconnect' }));
-    }
+    if (this.clients.size > 0) return;
+    await this.flushBuffers();
+    // Re-check after awaiting D1 I/O to avoid TOCTOU race if a viewer connected mid-flush
+    if (this.clients.size > 0) return;
+    this.closeUpstream();
+    console.log(JSON.stringify({ event: 'do_idle_disconnect' }));
   }
 
   private async handleSseSubscribe(request: Request): Promise<Response> {
+    if (this.clients.size >= MAX_SSE_CLIENTS) {
+      return Response.json({ error: 'Live stream capacity reached' }, { status: 503 });
+    }
+
     const clientId = crypto.randomUUID();
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
     this.clients.set(clientId, writer);
 
-    // Cancel any idle shutdown alarm while a viewer is connected
     await this.ctx.storage.deleteAlarm();
 
-    // Send initial heartbeat immediately
+    const clock = getMarketClockState();
     const initial: SseEvent = {
       type: 'heartbeat',
       ts: Math.floor(Date.now() / 1000),
-      clock: getMarketClockState(),
+      clock,
+      wsConnected: this.upstreamConnected,
     };
+    const initialChunks: string[] = [
+      `event: heartbeat\ndata: ${JSON.stringify(initial)}\n\n`,
+    ];
+
+    // Push cached liveQuotes snapshot immediately so reconnecting clients don't start stale
+    for (const q of this.liveQuotes.values()) {
+      const refClose = this.refCloseByTicker.get(q.ticker) ?? null;
+      const driftBps = refClose ? Math.round(computeDriftBps(q.priceUsd, refClose) * 100) / 100 : null;
+      const tick: SseEvent = {
+        type: 'price_tick',
+        poolAddress: q.poolAddress,
+        ticker: q.ticker,
+        issuer: q.issuer,
+        priceUsd: q.priceUsd,
+        driftBps,
+        reserveUsd: null,
+        ts: q.ts,
+      };
+      initialChunks.push(`event: price_tick\ndata: ${JSON.stringify(tick)}\n\n`);
+    }
+
     this.ctx.waitUntil(
       writer
-        .write(this.encoder.encode(`event: heartbeat\ndata: ${JSON.stringify(initial)}\n\n`))
+        .write(this.encoder.encode(initialChunks.join('')))
         .catch(() => this.removeClient(clientId))
     );
 
-    // Ensure upstream CoinGecko WebSocket is open on-demand
     this.ctx.waitUntil(this.ensureUpstreamConnected());
     this.ensureTimers();
 
@@ -117,7 +152,8 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     writer.close().catch(() => {});
 
     if (this.clients.size === 0) {
-      // Grace period of 30s before closing upstream WS so page navigations stay hot
+      // Stop periodic timers immediately when idle; DO alarm handles final flush & WS close in 30s
+      this.stopTimers();
       this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 30_000));
     }
   }
@@ -125,19 +161,67 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
   private ensureTimers(): void {
     if (!this.heartbeatTimer) {
       this.heartbeatTimer = setInterval(() => {
-        if (this.clients.size === 0) return;
+        if (this.clients.size === 0) {
+          this.stopTimers();
+          return;
+        }
+        const nowMs = Date.now();
+        // Watchdog: force-reconnect silent upstream sockets
+        if (this.upstreamConnected && this.lastFrameMs > 0 && nowMs - this.lastFrameMs > SILENCE_WATCHDOG_MS) {
+          console.warn(JSON.stringify({ event: 'do_ws_watchdog_timeout' }));
+          try {
+            this.upstreamWs?.close(1011, 'watchdog');
+          } catch {}
+          this.upstreamConnected = false;
+          this.upstreamWs = null;
+          this.scheduleReconnect();
+        }
+        const clock = getMarketClockState();
+        const targetSession = clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
+        if (this.loadedSessionId && targetSession !== this.loadedSessionId) {
+          this.ctx.waitUntil(this.loadPoolContext());
+        }
         this.broadcast({
           type: 'heartbeat',
-          ts: Math.floor(Date.now() / 1000),
-          clock: getMarketClockState(),
+          ts: Math.floor(nowMs / 1000),
+          clock,
+          wsConnected: this.upstreamConnected,
         });
       }, 15_000);
     }
     if (!this.flushTimer) {
       this.flushTimer = setInterval(() => {
         this.ctx.waitUntil(this.flushBuffers());
-      }, 5_000);
+      }, 30_000);
     }
+  }
+
+  private stopTimers(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.flushTimer) {
+      clearInterval(this.flushTimer);
+      this.flushTimer = null;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.clients.size === 0 || this.reconnectTimer) return;
+    const baseDelay = Math.min(30_000, 1500 * 2 ** this.reconnectAttempt);
+    const jitter = Math.floor(Math.random() * 500);
+    this.reconnectAttempt = Math.min(6, this.reconnectAttempt + 1);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.clients.size > 0) {
+        this.ctx.waitUntil(this.ensureUpstreamConnected());
+      }
+    }, baseDelay + jitter);
   }
 
   private async loadPoolContext(): Promise<void> {
@@ -158,10 +242,11 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     for (const r of refs) {
       this.refCloseByTicker.set(r.ticker, r.close_usd);
     }
+    this.loadedSessionId = targetSessionId;
   }
 
   private async ensureUpstreamConnected(): Promise<void> {
-    if (this.upstreamConnected || this.connecting) return;
+    if (this.upstreamConnected || this.connecting || this.clients.size === 0) return;
     if (!this.env.COINGECKO_PRO_API_KEY) return;
     this.connecting = true;
 
@@ -178,15 +263,27 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       const ws = resp.webSocket;
       if (!ws) {
         console.error(JSON.stringify({ event: 'do_ws_upgrade_failed', status: resp.status }));
+        this.scheduleReconnect();
         return;
       }
 
       ws.accept();
       this.upstreamWs = ws;
       this.upstreamConnected = true;
+      this.lastFrameMs = Date.now();
+      this.reconnectAttempt = 0;
+
+      // Immediately inform connected clients that upstream CoinGecko WS is live
+      this.broadcast({
+        type: 'heartbeat',
+        ts: Math.floor(this.lastFrameMs / 1000),
+        clock: getMarketClockState(),
+        wsConnected: true,
+      });
 
       ws.addEventListener('message', (ev) => {
-        this.lastMessageTs = Math.floor(Date.now() / 1000);
+        this.lastFrameMs = Date.now();
+        this.lastMessageTs = Math.floor(this.lastFrameMs / 1000);
         if (typeof ev.data === 'string') {
           this.handleUpstreamMessage(ev.data, ws);
         }
@@ -195,15 +292,12 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       ws.addEventListener('close', () => {
         this.upstreamConnected = false;
         this.upstreamWs = null;
-        if (this.clients.size > 0) {
-          setTimeout(() => {
-            this.ctx.waitUntil(this.ensureUpstreamConnected());
-          }, 2000);
-        }
+        this.scheduleReconnect();
       });
 
       ws.addEventListener('error', () => {
         this.upstreamConnected = false;
+        this.scheduleReconnect();
       });
 
       ws.send(
@@ -233,6 +327,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
           error: err instanceof Error ? err.message : String(err),
         })
       );
+      this.scheduleReconnect();
     } finally {
       this.connecting = false;
     }
@@ -272,7 +367,9 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
             })
           );
         }
-      } catch {}
+      } catch (err) {
+        console.error(JSON.stringify({ event: 'do_ws_sub_error', error: String(err) }));
+      }
       return;
     }
 
@@ -284,7 +381,9 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       const priceUsd = Number(msg.pu);
       const volumeUsd = Number(msg.vo);
       const rawT = Number(msg.t);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(volumeUsd)) return;
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(volumeUsd) || volumeUsd <= 0) {
+        return;
+      }
 
       const ts = Number.isFinite(rawT)
         ? rawT > 1e12
@@ -310,7 +409,13 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         source: 'ws',
       };
 
-      this.printBuffer.push(print);
+      // Broadcast every print live to SSE viewers, but only persist >= $10 prints to D1 (cuts dust writes ~80%)
+      if (volumeUsd >= 10) {
+        this.printBuffer.push(print);
+        if (this.printBuffer.length > MAX_PRINT_BUFFER) {
+          this.printBuffer.splice(0, this.printBuffer.length - MAX_PRINT_BUFFER);
+        }
+      }
       const prev = this.liveQuotes.get(pool.pool_address);
       this.liveQuotes.set(pool.pool_address, {
         poolAddress: pool.pool_address,
@@ -337,10 +442,6 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
 
     if (msg.c === 'G1' && typeof msg.ta === 'string') {
       this.wsMsgCountSinceFlush += 1;
-      // Only accept G1 ticks whose pool address strictly matches one of our tracked pools.
-      // Note: CoinGecko G1 `msg.r` reports token-wide aggregate liquidity across ALL Solana pools
-      // (e.g. $1.96M for SPYx vs $213K in our tracked pool), so never overwrite single-pool
-      // reserveUsd from G1 — authoritative pool TVL comes from 1-minute /pools/multi snapshots.
       const pool = matchG1TrackedPool(this.poolsByAddr, msg.pa);
       if (!pool) return;
 
@@ -382,40 +483,51 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     if (this.clients.size === 0) return;
     const chunk = this.encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     for (const [id, writer] of this.clients.entries()) {
+      // Drop backpressured / stalled SSE consumers rather than buffering unbounded chunks in DO RAM
+      if (writer.desiredSize !== null && writer.desiredSize <= 0) {
+        this.removeClient(id);
+        continue;
+      }
       writer.write(chunk).catch(() => this.removeClient(id));
     }
   }
 
   private async flushBuffers(): Promise<void> {
-    const store = new D1Store(this.env.DB);
-    if (this.printBuffer.length > 0) {
-      const batch = this.printBuffer.splice(0, this.printBuffer.length);
-      try {
-        await store.insertSwapPrintsBatch(batch);
-      } catch (err) {
-        console.error(
-          JSON.stringify({ event: 'do_flush_error', error: err instanceof Error ? err.message : String(err) })
-        );
+    if (this.flushing) return;
+    if (this.printBuffer.length === 0 && this.wsMsgCountSinceFlush === 0) return;
+    this.flushing = true;
+
+    try {
+      const store = new D1Store(this.env.DB);
+      if (this.printBuffer.length > 0) {
+        const batch = this.printBuffer.splice(0, this.printBuffer.length);
+        try {
+          await store.insertSwapPrintsBatch(batch);
+        } catch (err) {
+          // Re-queue failed prints (capped) instead of permanently losing them
+          this.printBuffer = [...batch, ...this.printBuffer].slice(-MAX_PRINT_BUFFER);
+          console.error(
+            JSON.stringify({ event: 'do_flush_error', error: err instanceof Error ? err.message : String(err) })
+          );
+        }
       }
-    }
-    if (this.wsMsgCountSinceFlush > 0) {
-      const n = this.wsMsgCountSinceFlush;
-      this.wsMsgCountSinceFlush = 0;
-      try {
-        await store.recordTelemetry('ws', n, Math.round(n * 0.1 * 10) / 10, 0);
-      } catch {}
+      if (this.wsMsgCountSinceFlush > 0) {
+        const n = this.wsMsgCountSinceFlush;
+        this.wsMsgCountSinceFlush = 0;
+        try {
+          await store.recordTelemetry('ws', n, Math.round(n * 0.1 * 10) / 10, 0);
+        } catch (err) {
+          this.wsMsgCountSinceFlush += n;
+          console.error(JSON.stringify({ event: 'do_telemetry_error', error: String(err) }));
+        }
+      }
+    } finally {
+      this.flushing = false;
     }
   }
 
   private closeUpstream(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-    if (this.flushTimer) {
-      clearInterval(this.flushTimer);
-      this.flushTimer = null;
-    }
+    this.stopTimers();
     if (this.upstreamWs) {
       try {
         this.upstreamWs.close(1000, 'idle');

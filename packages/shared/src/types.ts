@@ -51,7 +51,7 @@ export function getIssuerMeta(id: string): IssuerMeta {
 
 export type InstrumentCategory = 'Tech' | 'Crypto-Proxy' | 'ETF' | 'Commodity';
 export type SessionType = 'weekend' | 'holiday_weekend' | 'holiday' | 'overnight';
-export type SessionStatus = 'scheduled' | 'live' | 'settled';
+export type SessionStatus = 'scheduled' | 'live' | 'settling' | 'settled';
 export type MarketRegime =
   | 'REGULAR_HOURS'
   | 'AFTER_HOURS'
@@ -158,6 +158,14 @@ export interface SwapPrint {
   source: 'ws' | 'rest_backfill';
 }
 
+export interface JupiterDepthQuote {
+  ts: number;
+  roundTrip1kBps: number;
+  roundTrip10kBps: number;
+  buyImpact10kBps: number | null;
+  buyImpact25kBps: number | null;
+}
+
 export interface IssuerQuoteSummary {
   issuer: IssuerId;
   tokenSymbol: string;
@@ -179,6 +187,8 @@ export interface IssuerQuoteSummary {
   tradeCount: number;
   empiricalImpactBpsPer10k: number | null;
   costToMove1PctUsd: number | null;
+  jupiterDepth?: JupiterDepthQuote | null;
+  jupiterFragilityRatio?: number | null;
   top10HolderPct: number | null;
   holderCount: number | null;
 }
@@ -204,6 +214,7 @@ export interface SessionSummary {
   medianFragilityRatio: number | null;
   tickerCount: number;
   dualIssuerCount: number;
+  depegTickers?: string[];
   verdictBreakdown: Record<VerdictType, number>;
 }
 
@@ -233,6 +244,7 @@ export interface StripRow {
   fragilityRatio: number | null;
   costToMove1PctUsd: number | null;
   empiricalImpactBpsPer10k: number | null;
+  isIssuerDepeg?: boolean;
   verdict: VerdictType;
 }
 
@@ -255,12 +267,96 @@ export interface AlignedSeriesPoint {
   dispersionBps: number | null;
 }
 
+export interface BenchmarkOverlaySeries {
+  symbol: string;
+  label: string;
+  kind: 'crypto' | 'futures' | 'extended_hours';
+  points: Array<{ ts: number; priceUsd: number; driftBps: number }>;
+}
+
 export interface DossierResponse {
   session: SessionSummary;
   stripRow: StripRow;
   series: AlignedSeriesPoint[];
   recentPrints: SwapPrint[];
+  benchmarks?: BenchmarkOverlaySeries[];
+  noArbFrictionBps?: number | null;
   methodologyNote: string;
+}
+
+export interface TickerIssuerScorecard {
+  issuer: IssuerId;
+  tokenSymbol: string;
+  sessionsCount: number;
+  medianAbsOpenErrorBps: number | null;
+  meanAbsOpenErrorBps: number | null;
+  depegCount: number;
+  medianReserveUsd: number | null;
+  medianRoundTrip10kBps: number | null;
+}
+
+export interface TickerHistoryPoint {
+  sessionId: string;
+  sessionType: SessionType;
+  label: string;
+  closeDate: string;
+  openDate: string;
+  durationHours: number;
+  refCloseUsd: number;
+  officialOpenUsd: number | null;
+  officialGapBps: number | null;
+  primaryDriftBps: number | null;
+  realizedTlpBps: number | null;
+  discoverySharePct: number | null;
+  peakDispersionBps: number | null;
+  convergenceMinutes: number | null;
+  totalVolumeUsd: number;
+  verdict: VerdictType;
+  isIssuerDepeg: boolean;
+}
+
+export interface TickerHistoryResponse {
+  ticker: string;
+  name: string;
+  exchange: string;
+  category: InstrumentCategory;
+  settledSessions: number;
+  priceDiscoveryRatePct: number | null;
+  mirageRatePct: number | null;
+  medianRealizedTlpBps: number | null;
+  medianPeakDispersionBps: number | null;
+  medianConvergenceMinutes: number | null;
+  issuerScorecard: TickerIssuerScorecard[];
+  sessions: TickerHistoryPoint[];
+}
+
+export interface IntradayBasisRow {
+  ticker: string;
+  name: string;
+  exchange: string;
+  category: InstrumentCategory;
+  wallStPriceUsd: number | null;
+  wallStTs: number | null;
+  issuers: Array<{
+    issuer: IssuerId;
+    tokenSymbol: string;
+    poolAddress: string;
+    dexId: string;
+    priceUsd: number | null;
+    basisBps: number | null;
+    reserveUsd: number | null;
+    roundTrip10kBps: number | null;
+  }>;
+  primaryBasisBps: number | null;
+  liveDispersionBps: number | null;
+  isDualIssuer: boolean;
+}
+
+export interface IntradayBasisResponse {
+  asOfTs: number;
+  regime: MarketRegime;
+  isRegularHours: boolean;
+  rows: IntradayBasisRow[];
 }
 
 export interface TermStructureBucket {
@@ -299,7 +395,7 @@ export interface StatusResponse {
 }
 
 export type SseEvent =
-  | { type: 'heartbeat'; ts: number; clock: MarketClockState }
+  | { type: 'heartbeat'; ts: number; clock: MarketClockState; wsConnected?: boolean }
   | { type: 'swap_print'; print: SwapPrint }
   | {
       type: 'price_tick';

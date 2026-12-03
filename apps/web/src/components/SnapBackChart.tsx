@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { AlignedSeriesPoint, DossierResponse } from '@between-bells/shared';
-import { getIssuerMeta } from '@between-bells/shared';
+import type { DossierResponse } from '@between-bells/shared';
+import { getGlobalSessionWindows, getIssuerMeta } from '@between-bells/shared';
 import { formatBps, formatEtTime, formatUsd, formatUtcClock, regimeLabel } from '../lib/format';
 
 interface SnapBackChartProps {
@@ -17,12 +17,16 @@ export function SnapBackChart({
   onToggleBand,
 }: SnapBackChartProps) {
   const [yMode, setYMode] = useState<'bps' | 'usd'>('bps');
+  const [showBenchmarks, setShowBenchmarks] = useState(true);
+  const [showFriction, setShowFriction] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const { session, stripRow, series } = dossier;
+  const { session, stripRow, series, benchmarks = [], noArbFrictionBps = null } = dossier;
+  const hasBenchmarks = benchmarks.some((b) => b.points.length >= 2);
+  const halfFrictionBps = noArbFrictionBps !== null && noArbFrictionBps > 0 ? noArbFrictionBps / 2 : null;
 
   const W = 980;
-  const H = 370;
+  const H = 376;
   const RAIL_H = 52;
   const padL = 68;
   const padR = 24;
@@ -33,7 +37,7 @@ export function SnapBackChart({
 
   const bounds = useMemo(() => {
     if (series.length === 0) {
-      return { minTs: session.closeTs, maxTs: session.openTs, minY: -50, maxY: 50 };
+      return { minTs: session.closeTs, maxTs: session.openTs, minY: -50, maxY: 50, maxVol: 1 };
     }
     const minTs = Math.min(series[0].ts, session.closeTs);
     const maxTs = Math.max(
@@ -44,18 +48,32 @@ export function SnapBackChart({
     const refClose = stripRow.refCloseUsd;
     let minY = yMode === 'bps' ? -35 : refClose * 0.996;
     let maxY = yMode === 'bps' ? 35 : refClose * 1.004;
+    let maxVol = 1;
 
     for (const pt of series) {
+      let barVol = 0;
       for (const val of Object.values(pt.issuers)) {
         const y = yMode === 'bps' ? val.driftBps : val.priceUsd;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
+        barVol += val.volumeUsd;
       }
+      if (barVol > maxVol) maxVol = barVol;
       if (showBand) {
         const hi = yMode === 'bps' ? pt.bandBps : refClose * (1 + pt.bandBps / 10_000);
         const lo = yMode === 'bps' ? -pt.bandBps : refClose * (1 - pt.bandBps / 10_000);
         if (hi > maxY) maxY = hi;
         if (lo < minY) minY = lo;
+      }
+    }
+
+    if (showBenchmarks && yMode === 'bps') {
+      for (const b of benchmarks) {
+        for (const pt of b.points) {
+          if (pt.ts < minTs || pt.ts > maxTs) continue;
+          if (pt.driftBps < minY) minY = pt.driftBps;
+          if (pt.driftBps > maxY) maxY = pt.driftBps;
+        }
       }
     }
 
@@ -69,10 +87,11 @@ export function SnapBackChart({
     return {
       minTs,
       maxTs: Math.max(minTs + 60, maxTs),
-      minY: minY - span * 0.13,
+      minY: minY - span * 0.14,
       maxY: maxY + span * 0.13,
+      maxVol,
     };
-  }, [series, session, stripRow, yMode, showBand]);
+  }, [series, session, stripRow, yMode, showBand, showBenchmarks, benchmarks]);
 
   const toX = (ts: number) =>
     padL + ((ts - bounds.minTs) / Math.max(1, bounds.maxTs - bounds.minTs)) * plotW;
@@ -82,36 +101,69 @@ export function SnapBackChart({
   const refZeroVal = yMode === 'bps' ? 0 : stripRow.refCloseUsd;
   const zeroY = toY(refZeroVal);
 
-  // Build SVG path strings per issuer
+  // Separate solid traded segments vs. dashed forward-filled segments per issuer
   const issuerPaths = useMemo(() => {
     return stripRow.issuers.map((iss) => {
       const meta = getIssuerMeta(iss.issuer);
       const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
-      const segments: string[] = [];
-      let drawing = false;
+      const tradedSegs: string[] = [];
+      const ffillSegs: string[] = [];
+      let prevPt: { x: string; y: string } | null = null;
 
       for (const pt of series) {
         const q = pt.issuers[iss.issuer];
         if (!q) {
-          drawing = false;
+          prevPt = null;
           continue;
         }
         const x = toX(pt.ts).toFixed(1);
         const y = toY(yMode === 'bps' ? q.driftBps : q.priceUsd).toFixed(1);
-        segments.push(`${drawing ? 'L' : 'M'}${x},${y}`);
-        drawing = true;
+        if (prevPt) {
+          const cmd = `M${prevPt.x},${prevPt.y} L${x},${y}`;
+          if (q.isForwardFilled) ffillSegs.push(cmd);
+          else tradedSegs.push(cmd);
+        }
+        prevPt = { x, y };
       }
 
       return {
         issuer: iss.issuer,
         label: `${meta.shortLabel} (${iss.tokenSymbol})`,
         color,
-        d: segments.join(' '),
+        tradedD: tradedSegs.join(' '),
+        ffillD: ffillSegs.join(' '),
       };
     });
   }, [stripRow.issuers, series, theme, yMode, bounds]);
 
-  // Dual-issuer spread fill polygon between first two issuers
+  // Benchmark overlay paths (BTC Spot, CME ES/NQ/GC, Wall St Ext-Hours)
+  const benchmarkPaths = useMemo(() => {
+    if (!showBenchmarks) return [];
+    return benchmarks
+      .map((b) => {
+        if (yMode === 'usd' && b.kind !== 'extended_hours') return null;
+        const pts = b.points.filter((p) => p.ts >= bounds.minTs && p.ts <= bounds.maxTs);
+        if (pts.length < 2) return null;
+        const segs: string[] = [];
+        let prevTs: number | null = null;
+        for (const p of pts) {
+          const x = toX(p.ts).toFixed(1);
+          const y = toY(yMode === 'bps' ? p.driftBps : p.priceUsd).toFixed(1);
+          const breakGap = prevTs !== null && p.ts - prevTs > 3600;
+          segs.push(`${prevTs === null || breakGap ? 'M' : 'L'}${x},${y}`);
+          prevTs = p.ts;
+        }
+        return {
+          symbol: b.symbol,
+          label: b.label,
+          kind: b.kind,
+          color: b.kind === 'extended_hours' ? 'var(--positive)' : 'var(--ondo)',
+          d: segs.join(' '),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [showBenchmarks, benchmarks, yMode, bounds]);
+
   const spreadAreaPath = useMemo(() => {
     if (stripRow.issuers.length < 2) return '';
     const i0 = stripRow.issuers[0].issuer;
@@ -129,7 +181,6 @@ export function SnapBackChart({
     return `M${topPts.join(' L')} L${botPts.join(' L')} Z`;
   }, [stripRow.issuers, series, yMode, bounds]);
 
-  // Expanding ±1σ corridor polygon & upper/lower stroke paths
   const bandGeometry = useMemo(() => {
     const pts = series.filter((pt) => pt.ts >= session.closeTs && pt.ts <= session.openTs);
     if (pts.length < 2) return null;
@@ -155,34 +206,35 @@ export function SnapBackChart({
     return { upperD, lowerD, fillD };
   }, [series, session, stripRow.refCloseUsd, yMode, bounds]);
 
-  // Global Session Rail segments (Asia, Europe, US)
+  // Continuous UTC-time Global Session Rails (never vanish or falsely bridge across sparse weekend candles!)
   const sessionRails = useMemo(() => {
-    const buildSegments = (pick: (pt: AlignedSeriesPoint) => boolean) => {
+    const stepSec = 900; // 15-minute continuous grid
+    const buildContinuous = (pick: (win: ReturnType<typeof getGlobalSessionWindows>) => boolean) => {
       const segs: Array<{ x1: number; x2: number }> = [];
       let startX: number | null = null;
       let lastX = padL;
-      for (const pt of series) {
-        const x = toX(pt.ts);
-        if (pick(pt)) {
+      for (let ts = bounds.minTs; ts <= bounds.maxTs; ts += stepSec) {
+        const x = toX(ts);
+        if (pick(getGlobalSessionWindows(ts))) {
           if (startX === null) startX = x;
-          lastX = x;
+          lastX = Math.min(padL + plotW, toX(Math.min(bounds.maxTs, ts + stepSec)));
         } else if (startX !== null) {
-          segs.push({ x1: startX, x2: Math.max(startX + 2, lastX) });
+          segs.push({ x1: startX, x2: Math.max(startX + 1.5, lastX) });
           startX = null;
         }
       }
       if (startX !== null) {
-        segs.push({ x1: startX, x2: Math.max(startX + 2, lastX) });
+        segs.push({ x1: startX, x2: Math.max(startX + 1.5, lastX) });
       }
       return segs;
     };
 
     return [
-      { id: 'US', label: 'US (NY)', segs: buildSegments((p) => p.usOpen) },
-      { id: 'EU', label: 'EUR (LDN)', segs: buildSegments((p) => p.europeOpen) },
-      { id: 'AS', label: 'ASIA (TYO)', segs: buildSegments((p) => p.asiaOpen) },
+      { id: 'US', label: 'US (NY)', segs: buildContinuous((w) => w.usOpen) },
+      { id: 'EU', label: 'EUR (LDN)', segs: buildContinuous((w) => w.europeOpen) },
+      { id: 'AS', label: 'ASIA (TYO)', segs: buildContinuous((w) => w.asiaOpen) },
     ];
-  }, [series, bounds]);
+  }, [bounds.minTs, bounds.maxTs]);
 
   const yTicks = Array.from({ length: 5 }, (_, i) => {
     const v = bounds.minY + ((bounds.maxY - bounds.minY) * i) / 4;
@@ -202,7 +254,6 @@ export function SnapBackChart({
     const relX = ((e.clientX - rect.left) / rect.width) * W;
     const targetTs =
       bounds.minTs + ((relX - padL) / plotW) * (bounds.maxTs - bounds.minTs);
-    // Binary search nearest point
     let lo = 0;
     let hi = series.length - 1;
     while (lo < hi) {
@@ -216,8 +267,29 @@ export function SnapBackChart({
     setHoverIdx(lo);
   };
 
-  const darkX1 = Math.max(padL, toX(session.darkStartTs));
-  const darkX2 = Math.min(padL + plotW, toX(session.darkEndTs));
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (series.length === 0) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setHoverIdx((prev) => (prev === null ? 0 : Math.min(series.length - 1, prev + 1)));
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setHoverIdx((prev) => (prev === null ? series.length - 1 : Math.max(0, prev - 1)));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setHoverIdx(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setHoverIdx(series.length - 1);
+    } else if (e.key === 'Escape') {
+      setHoverIdx(null);
+    }
+  };
+
+  const hasTrueDark = session.darkEndTs > session.darkStartTs;
+  const darkX1 = hasTrueDark ? Math.max(padL, toX(session.darkStartTs)) : 0;
+  const darkX2 = hasTrueDark ? Math.min(padL + plotW, toX(session.darkEndTs)) : 0;
+  const darkWidth = darkX2 - darkX1;
   const closeX = toX(session.closeTs);
   const openX = toX(session.openTs);
   const showOpenRule = session.openTs >= bounds.minTs && session.openTs <= bounds.maxTs;
@@ -237,6 +309,18 @@ export function SnapBackChart({
         )
       : null;
 
+  const priorCloseLabelY = Math.max(padT + 4, Math.min(padT + plotH - 18, zeroY - 17));
+  const tlpBadgeX = Math.max(padL + 6, Math.min(padL + plotW - 86, openX - 92));
+
+  const frictionTopY =
+    showFriction && halfFrictionBps !== null
+      ? toY(yMode === 'bps' ? halfFrictionBps : stripRow.refCloseUsd * (1 + halfFrictionBps / 10_000))
+      : null;
+  const frictionBotY =
+    showFriction && halfFrictionBps !== null
+      ? toY(yMode === 'bps' ? -halfFrictionBps : stripRow.refCloseUsd * (1 - halfFrictionBps / 10_000))
+      : null;
+
   return (
     <div
       className="border p-4 sm:p-5"
@@ -249,12 +333,21 @@ export function SnapBackChart({
       {/* Chart Header & Controls */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="micro-label">Snap-Back Trajectory · 5m Solana OHLCV</span>
+          <span className="micro-label">Snap-Back Trajectory · 5m Solana OHLCV (dashed = forward-fill)</span>
           <div className="mt-1 flex flex-wrap items-center gap-4 text-xs font-mono-tabular">
             {issuerPaths.map((p) => (
               <span key={p.issuer} className="inline-flex items-center gap-1.5">
                 <span className="inline-block h-0.5 w-4" style={{ backgroundColor: p.color }} />
                 <strong>{p.label}</strong>
+              </span>
+            ))}
+            {benchmarkPaths.map((b) => (
+              <span key={b.symbol} className="inline-flex items-center gap-1.5" style={{ color: b.color }}>
+                <span
+                  className="inline-block h-0.5 w-4 border-t border-dotted"
+                  style={{ borderColor: b.color }}
+                />
+                {b.label}
               </span>
             ))}
             {showBand && (
@@ -269,7 +362,7 @@ export function SnapBackChart({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
             <button
               type="button"
@@ -309,8 +402,43 @@ export function SnapBackChart({
               color: showBand ? 'var(--amber)' : 'var(--ink-muted)',
             }}
           >
-            ±1σ Model Band
+            ±1σ Band
           </button>
+
+          {hasBenchmarks && (
+            <button
+              type="button"
+              onClick={() => setShowBenchmarks((v) => !v)}
+              aria-pressed={showBenchmarks}
+              className="font-mono-tabular cursor-pointer border px-2.5 py-1 text-[11px] font-medium"
+              style={{
+                borderRadius: '2px',
+                borderColor: showBenchmarks ? 'var(--ondo)' : 'var(--rule)',
+                backgroundColor: showBenchmarks ? 'rgba(15, 118, 110, 0.12)' : 'transparent',
+                color: showBenchmarks ? 'var(--ondo)' : 'var(--ink-muted)',
+              }}
+            >
+              Macro / Ext-Hrs
+            </button>
+          )}
+
+          {halfFrictionBps !== null && (
+            <button
+              type="button"
+              onClick={() => setShowFriction((v) => !v)}
+              aria-pressed={showFriction}
+              className="font-mono-tabular cursor-pointer border px-2.5 py-1 text-[11px] font-medium"
+              style={{
+                borderRadius: '2px',
+                borderColor: showFriction ? 'var(--ink)' : 'var(--rule)',
+                backgroundColor: showFriction ? 'var(--surface-subtle)' : 'transparent',
+                color: showFriction ? 'var(--ink)' : 'var(--ink-muted)',
+              }}
+              title={`Executable No-Arb Friction Band (±${halfFrictionBps.toFixed(0)} bps half-RT)`}
+            >
+              Arb Friction (±{Math.round(halfFrictionBps)})
+            </button>
+          )}
         </div>
       </div>
 
@@ -345,6 +473,11 @@ export function SnapBackChart({
                   <span key={iss.issuer}>
                     <span style={{ color, fontWeight: 600 }}>{iss.tokenSymbol}</span>{' '}
                     {formatUsd(q.priceUsd)} ({formatBps(q.driftBps)})
+                    {q.isForwardFilled ? (
+                      <span style={{ color: 'var(--ink-faint)' }}> ffill</span>
+                    ) : (
+                      <span style={{ color: 'var(--ink-faint)' }}> {formatUsd(q.volumeUsd, true)}</span>
+                    )}
                   </span>
                 );
               })}
@@ -356,10 +489,10 @@ export function SnapBackChart({
             </div>
           </>
         ) : (
-          <div className="flex w-full items-center justify-between" style={{ color: 'var(--ink-muted)' }}>
-            <span>Move pointer across the chart to inspect 5-minute prices, basis splits, and global sessions.</span>
-            <span>
-              {series.length} intervals · Dark Window shaded
+          <div className="flex w-full items-center justify-between gap-2" style={{ color: 'var(--ink-muted)' }}>
+            <span>Move pointer or focus chart + use ←/→ arrow keys to inspect 5m intervals, volume, and global sessions.</span>
+            <span className="shrink-0">
+              {series.length} bars{hasTrueDark ? ' · True Dark shaded' : ' · CME futures open'}
             </span>
           </div>
         )}
@@ -376,11 +509,13 @@ export function SnapBackChart({
       ) : (
         <svg
           viewBox={`0 0 ${W} ${H + RAIL_H}`}
-          className="w-full h-auto select-none touch-none"
+          className="w-full h-auto select-none touch-pan-y"
+          tabIndex={0}
           onPointerMove={handlePointerMove}
           onPointerLeave={() => setHoverIdx(null)}
-          role="img"
-          aria-label={`Snap-Back chart for ${stripRow.ticker} during ${session.label}`}
+          onKeyDown={handleKeyDown}
+          role="application"
+          aria-label={`Interactive Snap-Back chart for ${stripRow.ticker} during ${session.label}. Use Left and Right arrow keys to scrub intervals.`}
         >
           <defs>
             <pattern
@@ -394,28 +529,49 @@ export function SnapBackChart({
             </pattern>
           </defs>
 
-          {/* True Dark Window Hatch Shading */}
-          {darkX2 > darkX1 && (
+          {/* True Dark Window Hatch Shading (ONLY when CME futures + Wall St are genuinely closed) */}
+          {darkWidth > 2 && (
             <g>
               <rect
                 x={darkX1}
                 y={padT}
-                width={darkX2 - darkX1}
+                width={darkWidth}
                 height={plotH}
                 fill="url(#dark-window-hatch)"
               />
-              <text
-                x={(darkX1 + darkX2) / 2}
-                y={padT + 13}
-                textAnchor="middle"
-                fontSize="9.5"
-                fontFamily="var(--font-mono)"
-                fill="var(--ink-faint)"
-              >
-                TRUE DARK WINDOW (WALL ST &amp; FUTURES CLOSED)
-              </text>
+              {darkWidth >= 70 && (
+                <text
+                  x={(darkX1 + darkX2) / 2}
+                  y={padT + 13}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontFamily="var(--font-mono)"
+                  fill="var(--ink-faint)"
+                >
+                  {darkWidth >= 230 ? 'TRUE DARK WINDOW (WALL ST & FUTURES CLOSED)' : 'TRUE DARK'}
+                </text>
+              )}
             </g>
           )}
+
+          {/* Subtle 5m Volume Histogram Bars along bottom 18% of plot */}
+          {series.map((pt) => {
+            const barVol = Object.values(pt.issuers).reduce((acc, q) => acc + q.volumeUsd, 0);
+            if (barVol <= 0) return null;
+            const h = Math.max(1.5, (barVol / bounds.maxVol) * (plotH * 0.18));
+            const x = toX(pt.ts);
+            return (
+              <rect
+                key={`v-${pt.ts}`}
+                x={x - 1.5}
+                y={padT + plotH - h}
+                width={3}
+                height={h}
+                fill="var(--ink)"
+                fillOpacity={0.12}
+              />
+            );
+          })}
 
           {/* Horizontal Gridlines & Y-Axis Labels */}
           {yTicks.map((t, i) => (
@@ -443,6 +599,18 @@ export function SnapBackChart({
             </g>
           ))}
 
+          {/* Optional No-Arbitrage Friction Band (±half round-trip cost) */}
+          {frictionTopY !== null && frictionBotY !== null && (
+            <rect
+              x={padL}
+              y={Math.max(padT, frictionTopY)}
+              width={plotW}
+              height={Math.max(2, Math.min(padT + plotH, frictionBotY) - Math.max(padT, frictionTopY))}
+              fill="var(--ink)"
+              fillOpacity={0.07}
+            />
+          )}
+
           {/* Prior Close Reference Anchor Line */}
           <line
             x1={padL}
@@ -455,7 +623,7 @@ export function SnapBackChart({
           />
           <rect
             x={padL + 6}
-            y={zeroY - 17}
+            y={priorCloseLabelY}
             width={166}
             height={14}
             rx={1}
@@ -464,7 +632,7 @@ export function SnapBackChart({
           />
           <text
             x={padL + 10}
-            y={zeroY - 6.5}
+            y={priorCloseLabelY + 10.5}
             fontSize="9"
             fontFamily="var(--font-mono)"
             fill="var(--ink-muted)"
@@ -513,16 +681,42 @@ export function SnapBackChart({
             <path d={spreadAreaPath} fill="var(--amber)" fillOpacity={0.1} />
           )}
 
-          {/* Issuer Polylines */}
-          {issuerPaths.map((p) => (
+          {/* Macro & Extended-Hours Benchmark Overlay Curves */}
+          {benchmarkPaths.map((b) => (
             <path
-              key={p.issuer}
-              d={p.d}
+              key={b.symbol}
+              d={b.d}
               fill="none"
-              stroke={p.color}
-              strokeWidth={2}
-              strokeLinejoin="round"
+              stroke={b.color}
+              strokeWidth={1.5}
+              strokeDasharray={b.kind === 'extended_hours' ? '4 2' : '2 3'}
+              opacity={0.82}
             />
+          ))}
+
+          {/* Issuer Polylines: solid traded segments + dashed muted forward-filled segments */}
+          {issuerPaths.map((p) => (
+            <g key={p.issuer}>
+              {p.ffillD && (
+                <path
+                  d={p.ffillD}
+                  fill="none"
+                  stroke={p.color}
+                  strokeWidth={1.5}
+                  strokeDasharray="3 3"
+                  opacity={0.48}
+                />
+              )}
+              {p.tradedD && (
+                <path
+                  d={p.tradedD}
+                  fill="none"
+                  stroke={p.color}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+              )}
+            </g>
           ))}
 
           {/* Official NYSE/Nasdaq Opening Rule, Marker & Snap-Back Bracket */}
@@ -537,7 +731,7 @@ export function SnapBackChart({
                 strokeWidth={1.5}
               />
               <text
-                x={Math.min(openX + 6, padL + plotW - 84)}
+                x={Math.min(openX + 6, padL + plotW - 92)}
                 y={padT + 13}
                 fontSize="9.5"
                 fontWeight="600"
@@ -547,7 +741,6 @@ export function SnapBackChart({
                 NYSE OPEN 09:30
               </text>
 
-              {/* Snap-back bracket connecting pre-open on-chain mark to official open */}
               {officialOpenY !== null &&
                 primaryPreOpenY !== null &&
                 Math.abs(officialOpenY - primaryPreOpenY) > 6 && (
@@ -563,8 +756,8 @@ export function SnapBackChart({
                     {stripRow.realizedTlpBps !== null && stripRow.realizedTlpBps > 0 && (
                       <g>
                         <rect
-                          x={openX - 92}
-                          y={(primaryPreOpenY + officialOpenY) / 2 - 9}
+                          x={tlpBadgeX}
+                          y={Math.max(padT + 2, Math.min(padT + plotH - 18, (primaryPreOpenY + officialOpenY) / 2 - 9))}
                           width={80}
                           height={16}
                           rx={2}
@@ -573,8 +766,8 @@ export function SnapBackChart({
                           strokeWidth={0.9}
                         />
                         <text
-                          x={openX - 52}
-                          y={(primaryPreOpenY + officialOpenY) / 2 + 2.5}
+                          x={tlpBadgeX + 40}
+                          y={Math.max(padT + 13.5, Math.min(padT + plotH - 6.5, (primaryPreOpenY + officialOpenY) / 2 + 2.5))}
                           textAnchor="middle"
                           fontSize="9.5"
                           fontWeight="600"
@@ -644,7 +837,7 @@ export function SnapBackChart({
             </text>
           ))}
 
-          {/* Global Circadian Session Rail (Borjigin & He Fig. 1) */}
+          {/* Continuous Global Circadian Session Rail (Borjigin & He Fig. 1) */}
           <g transform={`translate(0, ${H + 4})`}>
             <line x1={padL} y1={0} x2={padL + plotW} y2={0} stroke="var(--rule)" strokeWidth={1} />
             {sessionRails.map((rail, idx) => {

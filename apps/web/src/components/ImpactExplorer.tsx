@@ -12,7 +12,7 @@ interface ImpactExplorerProps {
 function estimateConstantProductBoundBps(tradeSizeUsd: number, reserveUsd: number, feeBps = 25): number {
   if (!reserveUsd || reserveUsd <= 0) return 10_000;
   const halfReserve = 0.5 * reserveUsd;
-  return (tradeSizeUsd / (halfReserve + tradeSizeUsd)) * 10_000 + feeBps;
+  return (tradeSizeUsd / halfReserve) * 10_000 + feeBps;
 }
 
 export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
@@ -140,11 +140,17 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
 
                 <div>
                   <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
-                    1% Depth Floor
+                    {iss.jupiterDepth ? 'Jupiter Exec. Depth' : '1% Depth Floor'}
                   </div>
-                  <strong>{formatUsd(iss.costToMove1PctUsd, true)}</strong>
+                  <strong>
+                    {iss.jupiterDepth
+                      ? `${iss.jupiterDepth.roundTrip10kBps.toFixed(1)} bps RT`
+                      : formatUsd(iss.costToMove1PctUsd, true)}
+                  </strong>
                   <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                    full-range AMM
+                    {iss.jupiterDepth
+                      ? `$1K ${iss.jupiterDepth.roundTrip1kBps.toFixed(0)} · Flr ${formatUsd(iss.costToMove1PctUsd, true)}`
+                      : '50/50 TVL floor'}
                   </div>
                 </div>
 

@@ -21,6 +21,7 @@ export function EditorialCardDialog({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [cardTheme, setCardTheme] = useState<'light' | 'dark'>(defaultTheme);
   const [cardBand, setCardBand] = useState(defaultShowBand);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
     setCardTheme(defaultTheme);
@@ -64,10 +65,21 @@ export function EditorialCardDialog({
 
   useEffect(() => {
     if (!open || !canvasRef.current) return;
-    renderEditorialCardCanvas(canvasRef.current, dossier, {
-      theme: cardTheme,
-      showBand: cardBand,
-    });
+    let cancelled = false;
+    const draw = () => {
+      if (cancelled || !canvasRef.current) return;
+      renderEditorialCardCanvas(canvasRef.current, dossier, {
+        theme: cardTheme,
+        showBand: cardBand,
+      });
+    };
+    draw();
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(draw).catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [open, dossier, cardTheme, cardBand]);
 
   const handleDownload = () => {
@@ -77,6 +89,24 @@ export function EditorialCardDialog({
     link.download = `between-bells-${dossier.stripRow.ticker}-${dossier.session.sessionId}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
+  };
+
+  const handleCopyImage = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+      setCopyStatus('failed');
+      return;
+    }
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('PNG encoding failed');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      setCopyStatus('copied');
+      window.setTimeout(() => setCopyStatus('idle'), 2200);
+    } catch {
+      setCopyStatus('failed');
+      window.setTimeout(() => setCopyStatus('idle'), 2500);
+    }
   };
 
   return (
@@ -97,9 +127,9 @@ export function EditorialCardDialog({
         >
           <div>
             <span className="micro-label">Shareable Media Artifact · 1200×675 @ 2× DPI</span>
-            <h1 id="editorial-card-title" className="font-serif-editorial text-xl font-semibold mt-0.5">
+            <h2 id="editorial-card-title" className="font-serif-editorial text-xl font-semibold mt-0.5">
               Editorial Card — {dossier.stripRow.ticker} ({dossier.session.label})
-            </h1>
+            </h2>
           </div>
 
           <form method="dialog">
@@ -156,20 +186,40 @@ export function EditorialCardDialog({
             </button>
           </div>
 
-          <button
-            type="button"
-            autoFocus
-            onClick={handleDownload}
-            className="font-mono-tabular cursor-pointer border px-4 py-1.5 text-xs font-semibold uppercase tracking-wider"
-            style={{
-              borderRadius: '2px',
-              borderColor: 'var(--rule-strong)',
-              backgroundColor: 'var(--ink)',
-              color: 'var(--bg)',
-            }}
-          >
-            Download High-DPI PNG
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyImage}
+              className="font-mono-tabular cursor-pointer border px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider"
+              style={{
+                borderRadius: '2px',
+                borderColor: 'var(--rule-strong)',
+                backgroundColor: 'var(--surface)',
+                color: copyStatus === 'copied' ? 'var(--positive)' : 'var(--ink)',
+              }}
+            >
+              {copyStatus === 'copied'
+                ? 'Copied PNG ✓'
+                : copyStatus === 'failed'
+                  ? 'Clipboard Blocked'
+                  : 'Copy Image'}
+            </button>
+
+            <button
+              type="button"
+              autoFocus
+              onClick={handleDownload}
+              className="font-mono-tabular cursor-pointer border px-4 py-1.5 text-xs font-semibold uppercase tracking-wider"
+              style={{
+                borderRadius: '2px',
+                borderColor: 'var(--rule-strong)',
+                backgroundColor: 'var(--ink)',
+                color: 'var(--bg)',
+              }}
+            >
+              Download High-DPI PNG
+            </button>
+          </div>
         </div>
       </div>
     </dialog>

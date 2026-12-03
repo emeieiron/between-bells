@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  IntradayBasisResponse,
   SessionSummary,
+  SseEvent,
   StatusResponse,
   StripRow,
   SwapPrint,
@@ -13,15 +15,25 @@ import { TickerDossierPage } from './pages/TickerDossierPage';
 
 type RouteState =
   | { view: 'home' }
+  | { view: 'session'; sessionId: string }
   | { view: 'dossier'; sessionId: string; ticker: string };
 
+export type PriceTickEvent = Extract<SseEvent, { type: 'price_tick' }>;
+
 function parseRoute(pathname: string): RouteState {
-  const m = pathname.match(/^\/session\/([^/]+)\/([^/]+)\/?$/);
-  if (m) {
+  const dossierMatch = pathname.match(/^\/session\/([^/]+)\/([^/]+)\/?$/);
+  if (dossierMatch) {
     return {
       view: 'dossier',
-      sessionId: decodeURIComponent(m[1]),
-      ticker: decodeURIComponent(m[2]).toUpperCase(),
+      sessionId: decodeURIComponent(dossierMatch[1]),
+      ticker: decodeURIComponent(dossierMatch[2]).toUpperCase(),
+    };
+  }
+  const sessionMatch = pathname.match(/^\/session\/([^/]+)\/?$/);
+  if (sessionMatch) {
+    return {
+      view: 'session',
+      sessionId: decodeURIComponent(sessionMatch[1]),
     };
   }
   return { view: 'home' };
@@ -31,6 +43,9 @@ function getInitialTheme(): 'light' | 'dark' {
   try {
     const stored = localStorage.getItem('color-scheme');
     if (stored === 'dark' || stored === 'light') return stored;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
   } catch {}
   return 'light';
 }
@@ -41,15 +56,28 @@ export function App() {
 
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(() => {
+    const init = parseRoute(window.location.pathname);
+    return init.view === 'home' ? null : init.sessionId;
+  });
   const [activeSession, setActiveSession] = useState<SessionSummary | null>(null);
   const [rows, setRows] = useState<StripRow[]>([]);
   const [termStructure, setTermStructure] = useState<TermStructureBucket[]>([]);
+  const [intraday, setIntraday] = useState<IntradayBasisResponse | null>(null);
+
+  const [stripLoading, setStripLoading] = useState(false);
+  const [stripError, setStripError] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [livePrints, setLivePrints] = useState<SwapPrint[]>([]);
   const [freshTxHashes, setFreshTxHashes] = useState<Set<string>>(new Set());
+  const [latestPriceTick, setLatestPriceTick] = useState<PriceTickEvent | null>(null);
 
-  // Apply color-scheme to <meta name="color-scheme"> and sync across tabs (per Modern Web Guidance)
+  const activeSessionRef = useRef<SessionSummary | null>(null);
+  activeSessionRef.current = activeSession;
+  const flashTimersRef = useRef<Map<string, number>>(new Map());
+
   const applySchemeMeta = useCallback((scheme: 'light' | 'dark') => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
     if (meta) meta.content = scheme;
@@ -75,49 +103,78 @@ export function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, [theme, applySchemeMeta]);
 
-  // Browser history navigation
+  // Browser history navigation + sync selectedSessionId on popstate
   useEffect(() => {
-    const onPop = () => setRoute(parseRoute(window.location.pathname));
+    const onPop = () => {
+      const next = parseRoute(window.location.pathname);
+      setRoute(next);
+      if (next.view !== 'home') {
+        setSelectedSessionId(next.sessionId);
+      }
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
   const navigate = useCallback((nextPath: string) => {
-    window.history.pushState({}, '', nextPath);
-    setRoute(parseRoute(nextPath));
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    const next = parseRoute(nextPath);
+    setRoute(next);
+    if (next.view !== 'home') {
+      setSelectedSessionId(next.sessionId);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Initial metadata bootstrap
+  // Keep document.title aligned with active route/session
+  useEffect(() => {
+    if (route.view === 'dossier') {
+      document.title = `${route.ticker} (${route.sessionId}) | Between Bells`;
+    } else if (activeSession) {
+      document.title = `${activeSession.label} | Between Bells`;
+    } else {
+      document.title = 'Between Bells — Solana Tokenized Equities Off-Hours Monitor';
+    }
+  }, [route, activeSession]);
+
+  // Metadata bootstrap (re-runs when bell elapses or user retries)
   useEffect(() => {
     let cancelled = false;
-    Promise.all([api.getStatus(), api.getSessions(), api.getTermStructure()])
-      .then(([st, sessRes, tsRes]) => {
+    setBootstrapError(null);
+    Promise.all([api.getStatus(), api.getSessions(), api.getTermStructure(), api.getIntradayBasis().catch(() => null)])
+      .then(([st, sessRes, tsRes, intra]) => {
         if (cancelled) return;
         setStatus(st);
         setSessions(sessRes.sessions);
         setTermStructure(tsRes.buckets);
+        if (intra) setIntraday(intra);
 
-        // Default session: if on dossier route use that session; otherwise prefer live session, else latest weekend/settled
-        if (route.view === 'dossier') {
-          setSelectedSessionId(route.sessionId);
-        } else {
-          const live = sessRes.sessions.find((s) => s.status === 'live');
+        setSelectedSessionId((prev) => {
+          if (route.view !== 'home') return route.sessionId;
+          if (prev && sessRes.sessions.some((s) => s.sessionId === prev)) return prev;
+          const live = sessRes.sessions.find((s) => s.status === 'live' || s.status === 'settling');
           const wknd = sessRes.sessions.find((s) => s.sessionType !== 'overnight');
-          const pick = live?.sessionId ?? wknd?.sessionId ?? sessRes.sessions[0]?.sessionId ?? null;
-          setSelectedSessionId(pick);
-        }
+          return live?.sessionId ?? wknd?.sessionId ?? sessRes.sessions[0]?.sessionId ?? null;
+        });
       })
-      .catch((err) => console.error('Bootstrap error:', err));
+      .catch((err) => {
+        if (!cancelled) {
+          setBootstrapError(err instanceof Error ? err.message : 'Failed to load market metadata');
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadNonce]);
 
-  // Fetch Strip whenever selectedSessionId changes
+  // Fetch Strip ONLY when viewing home or session route (never redundantly on direct dossier entry)
   useEffect(() => {
-    if (!selectedSessionId) return;
+    if (route.view === 'dossier' || !selectedSessionId) return;
     let cancelled = false;
+    setStripLoading(true);
+    setStripError(null);
     api
       .getSessionStrip(selectedSessionId)
       .then((res) => {
@@ -125,41 +182,92 @@ export function App() {
         setActiveSession(res.session);
         setRows(res.rows);
       })
-      .catch((err) => console.error('Strip load error:', err));
+      .catch((err) => {
+        if (!cancelled) {
+          setStripError(err instanceof Error ? err.message : 'Failed to load session strip');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setStripLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [selectedSessionId]);
+  }, [selectedSessionId, route.view, reloadNonce]);
 
-  // Subscribe to live SSE stream for real-time price ticks & swap prints
+  // Single-mount SSE subscription (zero reconnect churn on session switches!)
   useEffect(() => {
     const unsubscribe = subscribeLiveStream((ev) => {
       if (ev.type === 'heartbeat') {
-        setStatus((prev) => (prev ? { ...prev, clock: ev.clock } : prev));
+        setStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                clock: ev.clock,
+                ws:
+                  ev.wsConnected !== undefined
+                    ? { ...prev.ws, connected: ev.wsConnected }
+                    : prev.ws,
+              }
+            : prev
+        );
         return;
       }
 
       if (ev.type === 'swap_print') {
-        setLivePrints((prev) => [ev.print, ...prev].slice(0, 180));
+        setLivePrints((prev) => [ev.print, ...prev].slice(0, 240));
+        const flashKey = `${ev.print.txHash}-${ev.print.poolAddress}`;
         setFreshTxHashes((prev) => {
           const next = new Set(prev);
-          next.add(ev.print.txHash);
+          next.add(flashKey);
           return next;
         });
-        window.setTimeout(() => {
+        const prevTimer = flashTimersRef.current.get(flashKey);
+        if (prevTimer) window.clearTimeout(prevTimer);
+        const timerId = window.setTimeout(() => {
+          flashTimersRef.current.delete(flashKey);
           setFreshTxHashes((prev) => {
             const next = new Set(prev);
-            next.delete(ev.print.txHash);
+            next.delete(flashKey);
             return next;
           });
         }, 2000);
+        flashTimersRef.current.set(flashKey, timerId);
         return;
       }
 
       if (ev.type === 'price_tick') {
+        setLatestPriceTick(ev);
+
+        // Keep intraday basis rows fresh in real time too
+        setIntraday((prev) => {
+          if (!prev) return prev;
+          let changed = false;
+          const nextRows = prev.rows.map((r) => {
+            if (r.ticker !== ev.ticker) return r;
+            const issuers = r.issuers.map((iss) => {
+              if (iss.poolAddress !== ev.poolAddress) return iss;
+              changed = true;
+              const basisBps =
+                r.wallStPriceUsd && r.wallStPriceUsd > 0
+                  ? Math.round(((ev.priceUsd - r.wallStPriceUsd) / r.wallStPriceUsd) * 10_000 * 100) / 100
+                  : iss.basisBps;
+              return { ...iss, priceUsd: Math.round(ev.priceUsd * 10000) / 10000, basisBps };
+            });
+            if (!changed) return r;
+            const px = issuers.map((i) => i.priceUsd).filter((p): p is number => p !== null && p > 0);
+            const ref = r.wallStPriceUsd ?? px[0] ?? 0;
+            const disp =
+              px.length >= 2 && ref > 0
+                ? Math.round(((Math.max(...px) - Math.min(...px)) / ref) * 10_000 * 100) / 100
+                : null;
+            return { ...r, issuers, primaryBasisBps: issuers[0]?.basisBps ?? r.primaryBasisBps, liveDispersionBps: disp };
+          });
+          return changed ? { ...prev, asOfTs: ev.ts, rows: nextRows } : prev;
+        });
+
         setRows((prev) => {
-          // Only mutate rows in real time when viewing a live session
-          if (activeSession?.status !== 'live') return prev;
+          if (activeSessionRef.current?.status !== 'live') return prev;
           let changed = false;
           const next = prev.map((row) => {
             if (row.ticker !== ev.ticker) return row;
@@ -174,7 +282,7 @@ export function App() {
                   : iss.reserveUsd;
               const nextCostToMove1Pct =
                 nextReserveUsd !== null && nextReserveUsd > 0
-                  ? Math.round((0.01 / 0.99) * 0.5 * nextReserveUsd)
+                  ? Math.round(0.005 * nextReserveUsd)
                   : iss.costToMove1PctUsd;
               return {
                 ...iss,
@@ -190,8 +298,7 @@ export function App() {
               .filter((p): p is number => p !== null && p > 0);
             const liveDisp =
               px.length >= 2
-                ? Math.round(((Math.max(...px) - Math.min(...px)) / row.refCloseUsd) * 10_000 * 100) /
-                  100
+                ? Math.round(((Math.max(...px) - Math.min(...px)) / row.refCloseUsd) * 10_000 * 100) / 100
                 : null;
             return {
               ...row,
@@ -209,21 +316,43 @@ export function App() {
         });
       }
     });
-    return unsubscribe;
-  }, [activeSession?.status]);
 
-  const handleSelectSession = (sessionId: string) => {
-    setSelectedSessionId(sessionId);
-    if (route.view === 'dossier') {
-      navigate(`/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(route.ticker)}`);
-    }
-  };
+    return () => {
+      unsubscribe();
+      for (const timerId of flashTimersRef.current.values()) {
+        window.clearTimeout(timerId);
+      }
+      flashTimersRef.current.clear();
+    };
+  }, []);
 
-  const handleSelectTicker = (ticker: string) => {
-    const sid = selectedSessionId ?? activeSession?.sessionId;
-    if (!sid) return;
-    navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(ticker)}`);
-  };
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      setSelectedSessionId(sessionId);
+      if (route.view === 'dossier') {
+        navigate(`/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(route.ticker)}`);
+      } else {
+        navigate(`/session/${encodeURIComponent(sessionId)}`);
+      }
+    },
+    [route, navigate]
+  );
+
+  const handleSelectTicker = useCallback(
+    (ticker: string) => {
+      const sid =
+        selectedSessionId ??
+        activeSession?.sessionId ??
+        sessions[0]?.sessionId;
+      if (!sid) return;
+      navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(ticker)}`);
+    },
+    [selectedSessionId, activeSession?.sessionId, sessions, navigate]
+  );
+
+  const handleBellElapsed = useCallback(() => {
+    setReloadNonce((n) => n + 1);
+  }, []);
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
@@ -234,17 +363,22 @@ export function App() {
         selectedSessionId={route.view === 'dossier' ? route.sessionId : selectedSessionId}
         onSelectSession={handleSelectSession}
         onGoHome={() => navigate('/')}
+        onBellElapsed={handleBellElapsed}
         theme={theme}
         onToggleTheme={handleToggleTheme}
       />
 
-      {route.view === 'home' ? (
+      {route.view !== 'dossier' ? (
         <HomePage
           status={status}
           sessions={sessions}
           activeSession={activeSession}
           rows={rows}
           termStructure={termStructure}
+          intraday={intraday}
+          loading={stripLoading}
+          error={bootstrapError ?? stripError}
+          onRetry={() => setReloadNonce((n) => n + 1)}
           theme={theme}
           onSelectSession={handleSelectSession}
           onSelectTicker={handleSelectTicker}
@@ -256,7 +390,15 @@ export function App() {
           theme={theme}
           livePrints={livePrints}
           freshTxHashes={freshTxHashes}
-          onBack={() => navigate('/')}
+          latestPriceTick={latestPriceTick}
+          onSelectSession={(sid) =>
+            navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(route.ticker)}`)
+          }
+          onBack={() =>
+            navigate(
+              route.sessionId ? `/session/${encodeURIComponent(route.sessionId)}` : '/'
+            )
+          }
         />
       )}
     </div>

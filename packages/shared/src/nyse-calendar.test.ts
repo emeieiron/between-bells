@@ -32,11 +32,38 @@ describe('NYSE Calendar (2026)', () => {
     expect(wknd.durationHours).toBe(65.5);
   });
 
-  it('computes exact 17.5h overnight window for Dec 2 -> Dec 3 2026', () => {
+  it('computes exact 17.5h overnight window for Dec 2 -> Dec 3 2026 with zero True Dark span', () => {
     const ovn = getClosureWindowForCloseDate('2026-12-02');
     expect(ovn.openDate).toBe('2026-12-03');
     expect(ovn.sessionType).toBe('overnight');
     expect(ovn.durationHours).toBe(17.5);
+    // CME futures remain open Mon-Thu nights -> no True Dark window where futures are closed
+    expect(ovn.darkEndTs).toBe(ovn.darkStartTs);
+  });
+
+  it('handles 2027+ holidays algorithmically (New Year 2027, MLK 3-day weekend, Good Friday)', () => {
+    // 2027-01-01 is Friday New Year's Day -> 2026-12-31 -> 2027-01-04 (89.5h holiday weekend)
+    expect(isTradingDay('2027-01-01')).toBe(false);
+    const ny27 = getClosureWindowForCloseDate('2026-12-31');
+    expect(ny27.openDate).toBe('2027-01-04');
+    expect(ny27.sessionType).toBe('holiday_weekend');
+    expect(ny27.durationHours).toBe(89.5);
+    // True Dark ends Sunday 2027-01-03 18:00 ET (when CME futures open)
+    expect(ny27.darkEndTs).toBe(nyDateTimeToUnix('2027-01-03', 18, 0, 0));
+
+    // MLK 3-day weekend: Fri 2027-01-15 -> Tue 2027-01-19 (Mon Jan 18 closed)
+    // True Dark MUST still end Sunday 2027-01-17 18:00 ET (NOT Tue 04:00 ET!)
+    expect(isTradingDay('2027-01-18')).toBe(false);
+    const mlk = getClosureWindowForCloseDate('2027-01-15');
+    expect(mlk.openDate).toBe('2027-01-19');
+    expect(mlk.sessionType).toBe('holiday_weekend');
+    expect(mlk.darkEndTs).toBe(nyDateTimeToUnix('2027-01-17', 18, 0, 0));
+
+    // Good Friday 2027 = 2027-03-26
+    expect(isTradingDay('2027-03-26')).toBe(false);
+    // Weekday holiday morning has CME futures open, afternoon halt is True Dark
+    expect(getMarketRegimeAt(nyDateTimeToUnix('2027-01-18', 10, 0))).toBe('FUTURES_OPEN');
+    expect(getMarketRegimeAt(nyDateTimeToUnix('2027-01-18', 15, 0))).toBe('TRUE_DARK');
   });
 
   it('distinguishes REGULAR_HOURS, AFTER_HOURS, TRUE_DARK, FUTURES_OPEN, PRE_MARKET', () => {

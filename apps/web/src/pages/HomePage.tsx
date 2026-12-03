@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type {
+  IntradayBasisResponse,
   SessionSummary,
   StatusResponse,
   StripRow,
@@ -7,6 +9,7 @@ import type {
 import { formatBps, formatUsd } from '../lib/format';
 import { DisconnectStrip } from '../components/DisconnectStrip';
 import { DispatchesSection } from '../components/DispatchesSection';
+import { IntradayBasisStrip } from '../components/IntradayBasisStrip';
 
 interface HomePageProps {
   status: StatusResponse | null;
@@ -14,6 +17,10 @@ interface HomePageProps {
   activeSession: SessionSummary | null;
   rows: StripRow[];
   termStructure: TermStructureBucket[];
+  intraday: IntradayBasisResponse | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   theme: 'light' | 'dark';
   onSelectSession: (sessionId: string) => void;
   onSelectTicker: (ticker: string) => void;
@@ -25,10 +32,20 @@ export function HomePage({
   activeSession,
   rows,
   termStructure,
+  intraday,
+  loading,
+  error,
+  onRetry,
   theme,
   onSelectSession,
   onSelectTicker,
 }: HomePageProps) {
+  const isRegularHours = status?.clock.regime === 'REGULAR_HOURS';
+  const [viewMode, setViewMode] = useState<'auto' | 'closure' | 'intraday'>('auto');
+  const showIntraday =
+    intraday !== null &&
+    intraday.rows.length > 0 &&
+    (viewMode === 'intraday' || (viewMode === 'auto' && isRegularHours));
   const medianAbsLiveDrift = (() => {
     const vals = rows
       .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
@@ -118,7 +135,11 @@ export function HomePage({
             </div>
 
             <div className="p-4">
-              <div className="micro-label">Median Active Pool Depth</div>
+              <div className="micro-label">
+                {activeSession.medianFragilityRatio !== null
+                  ? 'Median Liquidity Fragility'
+                  : 'Median Active Pool Depth'}
+              </div>
               <div className="font-mono-tabular mt-1.5 text-2xl font-semibold">
                 {activeSession.medianFragilityRatio !== null
                   ? `${activeSession.medianFragilityRatio.toFixed(2)}×`
@@ -126,7 +147,7 @@ export function HomePage({
               </div>
               <div className="mt-0.5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
                 {activeSession.medianFragilityRatio !== null
-                  ? 'Median off-hours fragility vs. weekday'
+                  ? 'Off-hours vs. weekday baseline'
                   : `${status?.trackedPools ?? 23} verified Solana USDC pools`}
               </div>
             </div>
@@ -134,8 +155,69 @@ export function HomePage({
         )}
       </section>
 
-      {/* Hero: The Disconnect Strip */}
-      {activeSession && rows.length > 0 ? (
+      {/* Live Intraday RWA Basis / Off-Hours Closure Mode Switcher */}
+      {intraday && intraday.rows.length > 0 && (
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('closure')}
+              aria-pressed={!showIntraday}
+              className="font-mono-tabular cursor-pointer px-3 py-1.5 text-[11px] font-medium border-0"
+              style={{
+                backgroundColor: !showIntraday ? 'var(--ink)' : 'transparent',
+                color: !showIntraday ? 'var(--bg)' : 'var(--ink-muted)',
+              }}
+            >
+              Off-Hours TLP Strip
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('intraday')}
+              aria-pressed={showIntraday}
+              className="font-mono-tabular cursor-pointer px-3 py-1.5 text-[11px] font-medium border-0"
+              style={{
+                backgroundColor: showIntraday ? 'var(--ink)' : 'transparent',
+                color: showIntraday ? 'var(--bg)' : 'var(--ink-muted)',
+              }}
+            >
+              {isRegularHours ? '● Live Intraday RWA Basis' : 'Intraday RWA Basis'}
+            </button>
+          </div>
+          {isRegularHours && !showIntraday && (
+            <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--positive)' }}>
+              NYSE is open — switch to Live Intraday RWA Basis for real-time spot parity
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Hero: Live Intraday Basis OR The Disconnect Strip */}
+      {error ? (
+        <div
+          className="mt-8 border p-8 text-center font-mono-tabular text-xs"
+          style={{ borderColor: 'var(--negative)', backgroundColor: 'var(--surface)', color: 'var(--negative)' }}
+        >
+          <div>Unable to load tape: {error}</div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-3 cursor-pointer border px-3 py-1 text-[11px] font-semibold uppercase"
+            style={{ borderColor: 'var(--rule-strong)', backgroundColor: 'transparent', color: 'var(--ink)' }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : showIntraday && intraday ? (
+        <IntradayBasisStrip data={intraday} theme={theme} onSelectTicker={onSelectTicker} />
+      ) : loading && rows.length === 0 ? (
+        <div
+          className="mt-8 border p-12 text-center font-mono-tabular text-xs"
+          style={{ borderColor: 'var(--rule)', backgroundColor: 'var(--surface)', color: 'var(--ink-muted)' }}
+        >
+          Loading verified Solana tokenized equity tape...
+        </div>
+      ) : activeSession && rows.length > 0 ? (
         <DisconnectStrip
           session={activeSession}
           rows={rows}
@@ -147,7 +229,7 @@ export function HomePage({
           className="mt-8 border p-12 text-center font-mono-tabular text-xs"
           style={{ borderColor: 'var(--rule)', backgroundColor: 'var(--surface)', color: 'var(--ink-muted)' }}
         >
-          Loading verified Solana tokenized equity tape...
+          No ticker metrics archived yet for this session.
         </div>
       )}
 
@@ -167,8 +249,11 @@ export function HomePage({
         <div>
           <strong style={{ color: 'var(--ink)' }}>Between Bells</strong> · Read-only empirical market-microstructure monitor. No wallet connect, no swaps, no synthetic data.
         </div>
-        <div className="font-mono-tabular">
-          On-chain data: CoinGecko Analyst API · Official prints: NYSE/Nasdaq via Yahoo Finance · Framework: TLP (Borjigin &amp; He, 2025)
+        <div className="font-mono-tabular flex flex-wrap items-center gap-3">
+          <span>On-chain: CoinGecko + Jupiter · Prints: NYSE/Nasdaq · TLP (Borjigin &amp; He, 2025)</span>
+          <a href="/rss.xml" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
+            RSS Feed
+          </a>
         </div>
       </footer>
     </main>

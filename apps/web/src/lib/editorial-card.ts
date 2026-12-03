@@ -1,6 +1,6 @@
 import type { DossierResponse } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
-import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from './format';
+import { formatBps, formatEtTime, formatPctFromBps, formatUsd, verdictMeta } from './format';
 
 /**
  * Renders a self-contained, high-DPI (2x pixel ratio, 1200x675 logical)
@@ -96,7 +96,7 @@ export function renderEditorialCardCanvas(
 
   ctx.fillStyle = pal.muted;
   ctx.font = '400 20px "Newsreader", Georgia, serif';
-  ctx.fillText(`— ${stripRow.name}`, 48 + tickerW + 12, 118);
+  ctx.fillText(`— ${stripRow.name}`, 48 + tickerW + 12, 118, 440);
 
   // Right-side reference anchors
   ctx.textAlign = 'right';
@@ -161,12 +161,14 @@ export function renderEditorialCardCanvas(
     const toX = (ts: number) => pX + ((ts - minTs) / spanTs) * pW;
     const toY = (bps: number) => pY + pH - ((bps - minY) / (maxY - minY)) * pH;
 
-    // Shaded True Dark Window
-    const darkX1 = Math.max(pX, toX(session.darkStartTs));
-    const darkX2 = Math.min(pX + pW, toX(session.darkEndTs));
-    if (darkX2 > darkX1) {
-      ctx.fillStyle = pal.hatch;
-      ctx.fillRect(darkX1, pY, darkX2 - darkX1, pH);
+    // Shaded True Dark Window (only when darkEndTs > darkStartTs)
+    if (session.darkEndTs > session.darkStartTs) {
+      const darkX1 = Math.max(pX, toX(session.darkStartTs));
+      const darkX2 = Math.min(pX + pW, toX(session.darkEndTs));
+      if (darkX2 > darkX1) {
+        ctx.fillStyle = pal.hatch;
+        ctx.fillRect(darkX1, pY, darkX2 - darkX1, pH);
+      }
     }
 
     // Horizontal gridlines & labels
@@ -289,6 +291,17 @@ export function renderEditorialCardCanvas(
       }
     }
 
+    // X-axis timestamps along chart bottom
+    ctx.fillStyle = pal.muted;
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    for (let i = 0; i <= 4; i++) {
+      const ts = Math.round(minTs + (spanTs * i) / 4);
+      const tx = toX(ts);
+      ctx.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+      ctx.fillText(formatEtTime(ts), tx, cY + cH - 10);
+    }
+    ctx.textAlign = 'left';
+
     // Legend inside top-left of chart
     let lx = pX + 10;
     const ly = pY + 14;
@@ -302,6 +315,11 @@ export function renderEditorialCardCanvas(
       const lbl = `${meta.shortLabel} (${iss.tokenSymbol})`;
       ctx.fillText(lbl, lx + 17, ly - 3);
       lx += ctx.measureText(lbl).width + 36;
+    }
+    if (opts.showBand) {
+      ctx.fillStyle = pal.amber;
+      ctx.fillRect(lx, ly - 8, 12, 2);
+      ctx.fillText('±1σ Corridor', lx + 17, ly - 3);
     }
   }
 

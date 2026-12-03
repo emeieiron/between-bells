@@ -1,24 +1,135 @@
 import type { ClosureWindow, MarketClockState, MarketRegime, SessionType } from './types.js';
 
-// Official 2026 NYSE / Nasdaq Full-Day Market Holidays (YYYY-MM-DD in America/New_York)
-export const NYSE_HOLIDAYS_2026 = new Set<string>([
-  '2026-01-01', // New Year's Day
-  '2026-01-19', // MLK Jr. Day
-  '2026-02-16', // Washington's Birthday
-  '2026-04-03', // Good Friday
-  '2026-05-25', // Memorial Day
-  '2026-06-19', // Juneteenth
-  '2026-07-03', // Independence Day (Observed)
-  '2026-09-07', // Labor Day
-  '2026-11-26', // Thanksgiving Day
-  '2026-12-25', // Christmas Day
-]);
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
 
-// Official 2026 NYSE / Nasdaq Early-Close Days (13:00 ET)
-export const NYSE_EARLY_CLOSES_2026 = new Set<string>([
-  '2026-11-27', // Day After Thanksgiving (Black Friday)
-  '2026-12-24', // Christmas Eve
-]);
+function fmtDate(y: number, m: number, d: number): string {
+  return `${String(y).padStart(4, '0')}-${pad2(m)}-${pad2(d)}`;
+}
+
+/** Anonymous Gregorian Easter Computus -> returns [month (1-12), day]. */
+function computeEasterMonthDay(year: number): [number, number] {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return [month, day];
+}
+
+function nthWeekdayOfMonth(year: number, month: number, weekday: number, nth: number): string {
+  const firstDow = new Date(Date.UTC(year, month - 1, 1, 12)).getUTCDay();
+  const offset = (weekday - firstDow + 7) % 7;
+  const day = 1 + offset + (nth - 1) * 7;
+  return fmtDate(year, month, day);
+}
+
+function lastWeekdayOfMonth(year: number, month: number, weekday: number): string {
+  const lastDay = new Date(Date.UTC(year, month, 0, 12));
+  const diff = (lastDay.getUTCDay() - weekday + 7) % 7;
+  return fmtDate(year, month, lastDay.getUTCDate() - diff);
+}
+
+/** NYSE Rule 7.2 observed holiday adjustment (Sat -> Fri, Sun -> Mon; Jan 1 Sat not observed Fri Dec 31). */
+function observedFixedHoliday(year: number, month: number, day: number, skipPrevYearFriday = false): string | null {
+  const dt = new Date(Date.UTC(year, month - 1, day, 12));
+  const dow = dt.getUTCDay();
+  if (dow === 6) {
+    if (skipPrevYearFriday) return null;
+    const prev = new Date(Date.UTC(year, month - 1, day - 1, 12));
+    return fmtDate(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate());
+  }
+  if (dow === 0) {
+    const next = new Date(Date.UTC(year, month - 1, day + 1, 12));
+    return fmtDate(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+  }
+  return fmtDate(year, month, day);
+}
+
+const holidayCache = new Map<number, Set<string>>();
+const earlyCloseCache = new Map<number, Set<string>>();
+
+/**
+ * Algorithmic NYSE / Nasdaq Full-Day Market Holidays for any year (Rule 7.2).
+ * Includes Good Friday, observed Sat/Sun dates, and Juneteenth (since 2022).
+ */
+export function getNyseHolidaysForYear(year: number): Set<string> {
+  const cached = holidayCache.get(year);
+  if (cached) return cached;
+
+  const set = new Set<string>();
+  const add = (d: string | null) => {
+    if (d) set.add(d);
+  };
+
+  add(observedFixedHoliday(year, 1, 1, true)); // New Year's Day
+  set.add(nthWeekdayOfMonth(year, 1, 1, 3)); // MLK Jr. Day (3rd Mon Jan)
+  set.add(nthWeekdayOfMonth(year, 2, 1, 3)); // Washington's Birthday (3rd Mon Feb)
+
+  const [em, ed] = computeEasterMonthDay(year);
+  const gf = new Date(Date.UTC(year, em - 1, ed - 2, 12));
+  set.add(fmtDate(gf.getUTCFullYear(), gf.getUTCMonth() + 1, gf.getUTCDate())); // Good Friday
+
+  set.add(lastWeekdayOfMonth(year, 5, 1)); // Memorial Day (last Mon May)
+  if (year >= 2022) add(observedFixedHoliday(year, 6, 19)); // Juneteenth
+  add(observedFixedHoliday(year, 7, 4)); // Independence Day
+  set.add(nthWeekdayOfMonth(year, 9, 1, 1)); // Labor Day (1st Mon Sep)
+  set.add(nthWeekdayOfMonth(year, 11, 4, 4)); // Thanksgiving (4th Thu Nov)
+  add(observedFixedHoliday(year, 12, 25)); // Christmas Day
+
+  holidayCache.set(year, set);
+  return set;
+}
+
+/**
+ * Algorithmic NYSE / Nasdaq 13:00 ET Early-Close Days for any year:
+ * - Day after Thanksgiving (Black Friday)
+ * - July 3 (when weekday & not a full holiday)
+ * - Christmas Eve Dec 24 (when weekday & not a full holiday)
+ */
+export function getNyseEarlyClosesForYear(year: number): Set<string> {
+  const cached = earlyCloseCache.get(year);
+  if (cached) return cached;
+
+  const holidays = getNyseHolidaysForYear(year);
+  const set = new Set<string>();
+
+  // Black Friday: day after 4th Thursday of November
+  const tg = nthWeekdayOfMonth(year, 11, 4, 4);
+  const [, , tgDay] = tg.split('-').map(Number);
+  set.add(fmtDate(year, 11, tgDay + 1));
+
+  // July 3 early close if Mon–Fri and not already observed July 4 holiday
+  const jul3 = fmtDate(year, 7, 3);
+  const jul3Dow = new Date(Date.UTC(year, 6, 3, 12)).getUTCDay();
+  if (jul3Dow >= 1 && jul3Dow <= 5 && !holidays.has(jul3)) {
+    set.add(jul3);
+  }
+
+  // Christmas Eve Dec 24 early close if Mon–Fri and not already observed Christmas holiday
+  const dec24 = fmtDate(year, 12, 24);
+  const dec24Dow = new Date(Date.UTC(year, 11, 24, 12)).getUTCDay();
+  if (dec24Dow >= 1 && dec24Dow <= 5 && !holidays.has(dec24)) {
+    set.add(dec24);
+  }
+
+  earlyCloseCache.set(year, set);
+  return set;
+}
+
+// Preserved exports for backwards compatibility
+export const NYSE_HOLIDAYS_2026 = getNyseHolidaysForYear(2026);
+export const NYSE_EARLY_CLOSES_2026 = getNyseEarlyClosesForYear(2026);
 
 const NY_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York',
@@ -106,12 +217,14 @@ export function dayOfWeekForDateStr(dateStr: string): number {
 export function isTradingDay(dateStr: string): boolean {
   const dow = dayOfWeekForDateStr(dateStr);
   if (dow === 0 || dow === 6) return false;
-  if (NYSE_HOLIDAYS_2026.has(dateStr)) return false;
+  const year = Number(dateStr.slice(0, 4));
+  if (getNyseHolidaysForYear(year).has(dateStr)) return false;
   return true;
 }
 
 export function getMarketCloseHour(dateStr: string): number {
-  return NYSE_EARLY_CLOSES_2026.has(dateStr) ? 13 : 16;
+  const year = Number(dateStr.slice(0, 4));
+  return getNyseEarlyClosesForYear(year).has(dateStr) ? 13 : 16;
 }
 
 export function getPreviousTradingDay(dateStr: string): string {
@@ -157,32 +270,48 @@ export function getClosureWindowForCloseDate(closeDate: string): ClosureWindow {
     sessionType = 'holiday';
   }
 
-  // Dark window: after-hours ends at 20:00 ET (17:00 ET on early close days)
-  // Futures reopen Sunday 18:00 ET (for weekends) or overnight pre-market starts 04:00 ET
-  const afterHoursEndHour = closeHour === 13 ? 17 : 20;
-  const darkStartTs = nyDateTimeToUnix(closeDate, afterHoursEndHour, 0, 0);
-  let darkEndTs: number;
+  // True Dark Window (BOTH Wall St extended-hours AND CME ES/NQ equity futures closed):
+  // - Regular weeknight overnight (Mon–Thu): CME futures are open all night -> NO true dark window (0-width).
+  // - Mid-week single-day holiday (e.g. Thanksgiving Wed -> Fri): CME equity futures halt 13:00–18:00 ET on holiday.
+  // - Weekend / Holiday Weekend (Fri or Thu-before-Good-Friday -> Mon/Tue): after-hours close through upcoming Sunday 18:00 ET!
+  let darkStartTs = closeTs;
+  let darkEndTs = closeTs;
+
   if (sessionType === 'overnight') {
-    darkEndTs = nyDateTimeToUnix(openDate, 4, 0, 0);
+    darkStartTs = closeTs;
+    darkEndTs = closeTs;
+  } else if (sessionType === 'holiday') {
+    const holidayDate = addCalendarDays(closeDate, 1);
+    darkStartTs = nyDateTimeToUnix(holidayDate, 13, 0, 0);
+    darkEndTs = nyDateTimeToUnix(holidayDate, 18, 0, 0);
   } else {
-    // Sunday 18:00 ET right before CME equity index futures reopen (or openDate 04:00 ET for mid-week holiday)
-    const dayBeforeOpen = addCalendarDays(openDate, -1);
-    const prevDow = dayOfWeekForDateStr(dayBeforeOpen);
-    if (prevDow === 0) {
-      darkEndTs = nyDateTimeToUnix(dayBeforeOpen, 18, 0, 0);
-    } else {
-      darkEndTs = nyDateTimeToUnix(openDate, 4, 0, 0);
+    const afterHoursEndHour = closeHour === 13 ? 17 : 20;
+    darkStartTs = nyDateTimeToUnix(closeDate, afterHoursEndHour, 0, 0);
+    // Walk forward from closeDate to the upcoming Sunday strictly before openDate
+    let cursor = addCalendarDays(closeDate, 1);
+    let sundayDate: string | null = null;
+    while (cursor < openDate) {
+      if (dayOfWeekForDateStr(cursor) === 0) {
+        sundayDate = cursor;
+        break;
+      }
+      cursor = addCalendarDays(cursor, 1);
     }
+    darkEndTs = sundayDate
+      ? nyDateTimeToUnix(sundayDate, 18, 0, 0)
+      : nyDateTimeToUnix(openDate, 4, 0, 0);
   }
 
   const openLabel = formatShortDate(openDate);
   let label: string;
-  if (closeDate === '2026-11-27') {
+  if (closeDate.endsWith('-11-27') || (closeHour === 13 && closeDate.slice(5, 7) === '11')) {
     label = `${openLabel} Open · Black Friday Wknd`;
-  } else if (closeDate === '2026-11-25') {
+  } else if (sessionType === 'holiday' && closeDate.slice(5, 7) === '11') {
     label = `${openLabel} Open · Thanksgiving`;
+  } else if (sessionType === 'holiday') {
+    label = `${openLabel} Open · Mid-Week Holiday`;
   } else if (sessionType === 'holiday_weekend') {
-    label = `${openLabel} Open · Holiday Closure`;
+    label = `${openLabel} Open · Holiday Weekend`;
   } else if (sessionType === 'weekend') {
     label = `${openLabel} Open · Weekend`;
   } else {
@@ -220,12 +349,16 @@ export function getMarketRegimeAt(unixSec: number): MarketRegime {
     return 'FUTURES_OPEN';
   }
 
-  // Non-trading day (Saturday, Sunday, or NYSE Holiday)
-  // CME equity index futures open Sunday 18:00 ET
-  if (ny.dayOfWeek === 0 && mins >= 18 * 60) {
-    return 'FUTURES_OPEN';
+  // Non-trading day (Saturday, Sunday, or Weekday NYSE Holiday)
+  // Saturday: CME equity futures closed all day
+  if (ny.dayOfWeek === 6) return 'TRUE_DARK';
+  // Sunday: CME equity index futures reopen 18:00 ET
+  if (ny.dayOfWeek === 0) {
+    return mins >= 18 * 60 ? 'FUTURES_OPEN' : 'TRUE_DARK';
   }
-  return 'TRUE_DARK';
+  // Weekday NYSE holiday (e.g. MLK Mon, Thanksgiving Thu): CME futures trade until 13:00 ET halt, reopen 18:00 ET
+  if (mins >= 13 * 60 && mins < 18 * 60) return 'TRUE_DARK';
+  return 'FUTURES_OPEN';
 }
 
 export function getMarketClockState(nowUnixSec = Math.floor(Date.now() / 1000)): MarketClockState {

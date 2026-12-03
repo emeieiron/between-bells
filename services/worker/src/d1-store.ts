@@ -1,5 +1,6 @@
 import type {
   ClosureWindow,
+  JupiterDepthQuote,
   OhlcvCandle,
   SessionStatus,
   StripRow,
@@ -68,6 +69,41 @@ export interface DbPoolSnapshot {
   market_regime: string;
 }
 
+export interface DbPoolBaseline {
+  pool_address: string;
+  as_of_date: string;
+  weekday_median_reserve_usd: number | null;
+  weekday_median_rt10k_bps: number | null;
+  sample_count: number;
+  updated_at: number;
+}
+
+export interface DbJupiterDepth {
+  pool_address: string;
+  ts: number;
+  round_trip_1k_bps: number;
+  round_trip_10k_bps: number;
+  buy_impact_10k_bps: number | null;
+  buy_impact_25k_bps: number | null;
+  market_regime: string;
+}
+
+export interface DbBenchmarkCandle {
+  symbol: string;
+  ts: number;
+  close: number;
+}
+
+export interface DbEditorialDigest {
+  digest_id: string;
+  kind: 'opening_settlement' | 'sunday_pre_futures';
+  session_id: string;
+  title: string;
+  summary: string;
+  link_path: string;
+  pub_ts: number;
+}
+
 export class D1Store {
   constructor(private readonly db: D1Database) {}
 
@@ -76,6 +112,13 @@ export class D1Store {
       .prepare(`SELECT * FROM instruments ORDER BY ticker ASC`)
       .all<DbInstrument>();
     return res.results ?? [];
+  }
+
+  public async getInstrument(ticker: string): Promise<DbInstrument | null> {
+    return await this.db
+      .prepare(`SELECT * FROM instruments WHERE ticker = ?`)
+      .bind(ticker.toUpperCase())
+      .first<DbInstrument>();
   }
 
   public async updateInstrumentVolatility(ticker: string, vol: number): Promise<void> {
@@ -210,23 +253,32 @@ export class D1Store {
   public async insertSnapshotsBatch(snaps: DbPoolSnapshot[]): Promise<void> {
     if (snaps.length === 0) return;
     const stmt = this.db.prepare(
-      `INSERT OR REPLACE INTO pool_snapshots (
+      `INSERT INTO pool_snapshots (
          pool_address, ts, price_usd, reserve_usd, volume_24h_usd, tx_count_5m, market_regime
-       ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(pool_address, ts) DO UPDATE SET
+         price_usd = excluded.price_usd,
+         reserve_usd = excluded.reserve_usd,
+         volume_24h_usd = excluded.volume_24h_usd,
+         tx_count_5m = excluded.tx_count_5m,
+         market_regime = excluded.market_regime`
     );
-    await this.db.batch(
-      snaps.map((s) =>
-        stmt.bind(
-          s.pool_address,
-          s.ts,
-          s.price_usd,
-          s.reserve_usd,
-          s.volume_24h_usd,
-          s.tx_count_5m,
-          s.market_regime
+    for (let i = 0; i < snaps.length; i += 80) {
+      const chunk = snaps.slice(i, i + 80);
+      await this.db.batch(
+        chunk.map((s) =>
+          stmt.bind(
+            s.pool_address,
+            s.ts,
+            s.price_usd,
+            s.reserve_usd,
+            s.volume_24h_usd,
+            s.tx_count_5m,
+            s.market_regime
+          )
         )
-      )
-    );
+      );
+    }
   }
 
   public async getLatestSnapshotsAllPools(): Promise<Map<string, DbPoolSnapshot>> {
@@ -320,13 +372,17 @@ export class D1Store {
     return res.results ?? [];
   }
 
-  public async getAllWeekdayBaselineReserves(sinceTs: number): Promise<Map<string, number[]>> {
+  public async getAllWeekdayBaselineReserves(
+    sinceTs: number,
+    beforeTs: number
+  ): Promise<Map<string, number[]>> {
+    // Strictly bounded [sinceTs, beforeTs) so historical recomputes never suffer future lookahead bias
     const res = await this.db
       .prepare(
         `SELECT pool_address, reserve_usd FROM pool_snapshots
-         WHERE market_regime = 'REGULAR_HOURS' AND ts >= ? AND reserve_usd > 0`
+         WHERE market_regime = 'REGULAR_HOURS' AND ts >= ? AND ts < ? AND reserve_usd > 0`
       )
-      .bind(sinceTs)
+      .bind(sinceTs, beforeTs)
       .all<{ pool_address: string; reserve_usd: number }>();
     const map = new Map<string, number[]>();
     for (const r of res.results ?? []) {
@@ -337,11 +393,86 @@ export class D1Store {
     return map;
   }
 
+  public async getLatestPoolBaselinesBefore(
+    asOfDate: string
+  ): Promise<Map<string, DbPoolBaseline>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT b.pool_address, b.as_of_date, b.weekday_median_reserve_usd,
+                  b.weekday_median_rt10k_bps, b.sample_count, b.updated_at
+           FROM pool_baselines b
+           INNER JOIN (
+             SELECT pool_address, MAX(as_of_date) AS max_d
+             FROM pool_baselines
+             WHERE as_of_date <= ?
+             GROUP BY pool_address
+           ) m ON b.pool_address = m.pool_address AND b.as_of_date = m.max_d`
+        )
+        .bind(asOfDate)
+        .all<DbPoolBaseline>();
+      const map = new Map<string, DbPoolBaseline>();
+      for (const r of res.results ?? []) map.set(r.pool_address, r);
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async upsertPoolBaselinesBatch(rows: DbPoolBaseline[]): Promise<void> {
+    if (rows.length === 0) return;
+    const stmt = this.db.prepare(
+      `INSERT INTO pool_baselines (
+         pool_address, as_of_date, weekday_median_reserve_usd,
+         weekday_median_rt10k_bps, sample_count, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(pool_address, as_of_date) DO UPDATE SET
+         weekday_median_reserve_usd = excluded.weekday_median_reserve_usd,
+         weekday_median_rt10k_bps = excluded.weekday_median_rt10k_bps,
+         sample_count = excluded.sample_count,
+         updated_at = excluded.updated_at`
+    );
+    for (let i = 0; i < rows.length; i += 80) {
+      const chunk = rows.slice(i, i + 80);
+      await this.db.batch(
+        chunk.map((r) =>
+          stmt.bind(
+            r.pool_address,
+            r.as_of_date,
+            r.weekday_median_reserve_usd,
+            r.weekday_median_rt10k_bps,
+            r.sample_count,
+            r.updated_at
+          )
+        )
+      );
+    }
+  }
+
+  public async getAllSwapPrintCountsInRange(
+    startTs: number,
+    endTs: number
+  ): Promise<Map<string, number>> {
+    const res = await this.db
+      .prepare(
+        `SELECT pool_address, COUNT(*) AS cnt
+         FROM swap_prints
+         WHERE ts >= ? AND ts < ?
+         GROUP BY pool_address`
+      )
+      .bind(startTs, endTs)
+      .all<{ pool_address: string; cnt: number }>();
+    const map = new Map<string, number>();
+    for (const r of res.results ?? []) map.set(r.pool_address, r.cnt);
+    return map;
+  }
+
   public async getAllSwapPrintsInRange(
     startTs: number,
     endTs: number,
     perPoolLimit = 400
   ): Promise<SwapPrint[]> {
+    // Filter >= $10 prints so busy dust swaps don't crowd out Kyle's lambda sample per pool
     const res = await this.db
       .prepare(
         `SELECT tx_hash, pool_address, ts, side, price_usd, volume_usd,
@@ -351,10 +482,10 @@ export class D1Store {
                   token_amount, maker_address, drift_bps, source,
                   ROW_NUMBER() OVER (PARTITION BY pool_address ORDER BY ts DESC) AS rn
            FROM swap_prints
-           WHERE ts >= ? AND ts <= ?
+           WHERE ts >= ? AND ts < ? AND volume_usd >= 10
          )
          WHERE rn <= ?
-         ORDER BY ts DESC`
+         ORDER BY ts ASC`
       )
       .bind(startTs, endTs, perPoolLimit)
       .all<{
@@ -393,7 +524,11 @@ export class D1Store {
          high = excluded.high,
          low = excluded.low,
          close = excluded.close,
-         volume_usd = excluded.volume_usd`
+         volume_usd = excluded.volume_usd
+       WHERE excluded.close != ohlcv_candles.close
+          OR excluded.volume_usd != ohlcv_candles.volume_usd
+          OR excluded.high != ohlcv_candles.high
+          OR excluded.low != ohlcv_candles.low`
     );
     // Chunk D1 batches cleanly at 80 statements per batch
     for (let i = 0; i < candles.length; i += 80) {
@@ -590,6 +725,267 @@ export class D1Store {
       .bind(sessionId, ticker)
       .first<{ strip_json: string }>();
     return row ? (JSON.parse(row.strip_json) as StripRow) : null;
+  }
+
+  /** Bulk-loads all session_metrics in 1 D1 query to eliminate N+1 loops on /sessions and /term-structure. */
+  public async getAllSessionMetricsGrouped(): Promise<Map<string, StripRow[]>> {
+    const res = await this.db
+      .prepare(`SELECT session_id, strip_json FROM session_metrics ORDER BY session_id DESC, ticker ASC`)
+      .all<{ session_id: string; strip_json: string }>();
+    const map = new Map<string, StripRow[]>();
+    for (const r of res.results ?? []) {
+      const list = map.get(r.session_id) ?? [];
+      list.push(JSON.parse(r.strip_json) as StripRow);
+      map.set(r.session_id, list);
+    }
+    return map;
+  }
+
+  public async getTickerMetricsHistory(ticker: string): Promise<Array<{ sessionId: string; row: StripRow }>> {
+    const res = await this.db
+      .prepare(`SELECT session_id, strip_json FROM session_metrics WHERE ticker = ? ORDER BY session_id DESC`)
+      .bind(ticker.toUpperCase())
+      .all<{ session_id: string; strip_json: string }>();
+    return (res.results ?? []).map((r) => ({
+      sessionId: r.session_id,
+      row: JSON.parse(r.strip_json) as StripRow,
+    }));
+  }
+
+  public async insertJupiterDepthBatch(rows: DbJupiterDepth[]): Promise<void> {
+    if (rows.length === 0) return;
+    const stmt = this.db.prepare(
+      `INSERT OR REPLACE INTO jupiter_depth_snapshots (
+         pool_address, ts, round_trip_1k_bps, round_trip_10k_bps,
+         buy_impact_10k_bps, buy_impact_25k_bps, market_regime
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (let i = 0; i < rows.length; i += 80) {
+      const chunk = rows.slice(i, i + 80);
+      await this.db.batch(
+        chunk.map((r) =>
+          stmt.bind(
+            r.pool_address,
+            r.ts,
+            r.round_trip_1k_bps,
+            r.round_trip_10k_bps,
+            r.buy_impact_10k_bps,
+            r.buy_impact_25k_bps,
+            r.market_regime
+          )
+        )
+      );
+    }
+  }
+
+  public async getLatestJupiterDepthAllPools(): Promise<Map<string, JupiterDepthQuote>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT j.pool_address, j.ts, j.round_trip_1k_bps, j.round_trip_10k_bps,
+                  j.buy_impact_10k_bps, j.buy_impact_25k_bps
+           FROM jupiter_depth_snapshots j
+           INNER JOIN (
+             SELECT pool_address, MAX(ts) AS max_ts FROM jupiter_depth_snapshots GROUP BY pool_address
+           ) m ON j.pool_address = m.pool_address AND j.ts = m.max_ts`
+        )
+        .all<DbJupiterDepth>();
+      const map = new Map<string, JupiterDepthQuote>();
+      for (const r of res.results ?? []) {
+        map.set(r.pool_address, {
+          ts: r.ts,
+          roundTrip1kBps: r.round_trip_1k_bps,
+          roundTrip10kBps: r.round_trip_10k_bps,
+          buyImpact10kBps: r.buy_impact_10k_bps,
+          buyImpact25kBps: r.buy_impact_25k_bps,
+        });
+      }
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async getAllJupiterDepthInRange(
+    startTs: number,
+    endTs: number
+  ): Promise<Map<string, DbJupiterDepth[]>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT pool_address, ts, round_trip_1k_bps, round_trip_10k_bps,
+                  buy_impact_10k_bps, buy_impact_25k_bps, market_regime
+           FROM jupiter_depth_snapshots
+           WHERE ts >= ? AND ts < ?
+           ORDER BY ts ASC`
+        )
+        .bind(startTs, endTs)
+        .all<DbJupiterDepth>();
+      const map = new Map<string, DbJupiterDepth[]>();
+      for (const r of res.results ?? []) {
+        const list = map.get(r.pool_address) ?? [];
+        list.push(r);
+        map.set(r.pool_address, list);
+      }
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async getAllWeekdayJupiterRt10k(
+    sinceTs: number,
+    beforeTs: number
+  ): Promise<Map<string, number[]>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT pool_address, round_trip_10k_bps
+           FROM jupiter_depth_snapshots
+           WHERE market_regime = 'REGULAR_HOURS' AND ts >= ? AND ts < ? AND round_trip_10k_bps > 0`
+        )
+        .bind(sinceTs, beforeTs)
+        .all<{ pool_address: string; round_trip_10k_bps: number }>();
+      const map = new Map<string, number[]>();
+      for (const r of res.results ?? []) {
+        const list = map.get(r.pool_address) ?? [];
+        list.push(r.round_trip_10k_bps);
+        map.set(r.pool_address, list);
+      }
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async upsertBenchmarkCandlesBatch(rows: DbBenchmarkCandle[]): Promise<void> {
+    if (rows.length === 0) return;
+    const stmt = this.db.prepare(
+      `INSERT INTO benchmark_candles (symbol, ts, close)
+       VALUES (?, ?, ?)
+       ON CONFLICT(symbol, ts) DO UPDATE SET close = excluded.close
+       WHERE excluded.close != benchmark_candles.close`
+    );
+    for (let i = 0; i < rows.length; i += 80) {
+      const chunk = rows.slice(i, i + 80);
+      await this.db.batch(chunk.map((r) => stmt.bind(r.symbol, r.ts, r.close)));
+    }
+  }
+
+  public async getBenchmarkCandles(
+    symbol: string,
+    startTs: number,
+    endTs: number
+  ): Promise<Array<{ ts: number; close: number }>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT ts, close FROM benchmark_candles
+           WHERE symbol = ? AND ts >= ? AND ts <= ?
+           ORDER BY ts ASC`
+        )
+        .bind(symbol, startTs, endTs)
+        .all<{ ts: number; close: number }>();
+      return res.results ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async getAllBenchmarkCandlesInRange(
+    startTs: number,
+    endTs: number
+  ): Promise<Map<string, Array<{ ts: number; close: number }>>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT symbol, ts, close FROM benchmark_candles
+           WHERE ts >= ? AND ts <= ?
+           ORDER BY ts ASC`
+        )
+        .bind(startTs, endTs)
+        .all<DbBenchmarkCandle>();
+      const map = new Map<string, Array<{ ts: number; close: number }>>();
+      for (const r of res.results ?? []) {
+        const list = map.get(r.symbol) ?? [];
+        list.push({ ts: r.ts, close: r.close });
+        map.set(r.symbol, list);
+      }
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async getLatestBenchmarkAllSymbols(): Promise<Map<string, { ts: number; close: number }>> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT b.symbol, b.ts, b.close
+           FROM benchmark_candles b
+           INNER JOIN (
+             SELECT symbol, MAX(ts) AS max_ts FROM benchmark_candles GROUP BY symbol
+           ) m ON b.symbol = m.symbol AND b.ts = m.max_ts`
+        )
+        .all<DbBenchmarkCandle>();
+      const map = new Map<string, { ts: number; close: number }>();
+      for (const r of res.results ?? []) map.set(r.symbol, { ts: r.ts, close: r.close });
+      return map;
+    } catch {
+      return new Map();
+    }
+  }
+
+  public async upsertEditorialDigest(digest: DbEditorialDigest): Promise<void> {
+    try {
+      await this.db
+        .prepare(
+          `INSERT INTO editorial_digests (digest_id, kind, session_id, title, summary, link_path, pub_ts)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(digest_id) DO UPDATE SET
+             title = excluded.title,
+             summary = excluded.summary,
+             link_path = excluded.link_path,
+             pub_ts = excluded.pub_ts`
+        )
+        .bind(
+          digest.digest_id,
+          digest.kind,
+          digest.session_id,
+          digest.title,
+          digest.summary,
+          digest.link_path,
+          digest.pub_ts
+        )
+        .run();
+    } catch {}
+  }
+
+  public async getEditorialDigests(limit = 30): Promise<DbEditorialDigest[]> {
+    try {
+      const res = await this.db
+        .prepare(
+          `SELECT digest_id, kind, session_id, title, summary, link_path, pub_ts
+           FROM editorial_digests
+           ORDER BY pub_ts DESC LIMIT ?`
+        )
+        .bind(limit)
+        .all<DbEditorialDigest>();
+      return res.results ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async pruneOldRows(nowTs: number): Promise<void> {
+    try {
+      await this.db.batch([
+        this.db.prepare(`DELETE FROM pool_snapshots WHERE ts < ?`).bind(nowTs - 21 * 86_400),
+        this.db.prepare(`DELETE FROM swap_prints WHERE ts < ?`).bind(nowTs - 45 * 86_400),
+        this.db.prepare(`DELETE FROM jupiter_depth_snapshots WHERE ts < ?`).bind(nowTs - 30 * 86_400),
+        this.db.prepare(`DELETE FROM benchmark_candles WHERE ts < ?`).bind(nowTs - 30 * 86_400),
+      ]);
+    } catch {}
   }
 
   public async recordTelemetry(

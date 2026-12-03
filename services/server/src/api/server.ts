@@ -134,8 +134,9 @@ export function createApiApp(deps: ApiDeps): Hono {
   app.get('/api/v1/prints/recent', (c) => {
     const ticker = c.req.query('ticker')?.toUpperCase();
     const issuer = c.req.query('issuer');
-    const minUsd = Number(c.req.query('minUsd') ?? 0);
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 80)));
+    const minUsdRaw = Number(c.req.query('minUsd') ?? 0);
+    const limitRaw = Number(c.req.query('limit') ?? 80);
+    const limit = Number.isFinite(limitRaw) ? Math.min(200, Math.max(1, Math.floor(limitRaw))) : 80;
 
     let pools = db.getActivePools();
     if (ticker) pools = pools.filter((p) => p.ticker === ticker);
@@ -143,7 +144,7 @@ export function createApiApp(deps: ApiDeps): Hono {
 
     const prints = db.getSwapPrints({
       poolAddresses: pools.map((p) => p.pool_address),
-      minUsd: Number.isFinite(minUsd) ? minUsd : 0,
+      minUsd: Number.isFinite(minUsdRaw) && minUsdRaw > 0 ? minUsdRaw : 0,
       limit,
     });
     return c.json({ prints });

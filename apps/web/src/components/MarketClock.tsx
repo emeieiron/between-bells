@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MarketClockState, SessionSummary } from '@between-bells/shared';
 import { formatCountdown, regimeLabel } from '../lib/format';
 
@@ -9,6 +9,7 @@ interface MarketClockProps {
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
   onGoHome: () => void;
+  onBellElapsed?: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
 }
@@ -20,10 +21,12 @@ export function MarketClock({
   selectedSessionId,
   onSelectSession,
   onGoHome,
+  onBellElapsed,
   theme,
   onToggleTheme,
 }: MarketClockProps) {
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const firedBellRef = useRef<number | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
@@ -32,6 +35,15 @@ export function MarketClock({
 
   const secondsLeft = clock ? Math.max(0, clock.nextBellTs - nowSec) : 0;
   const isClosed = clock?.isClosed ?? true;
+
+  // Trigger a clean status/sessions refresh once when the bell countdown hits 0
+  useEffect(() => {
+    if (!clock || !onBellElapsed) return;
+    if (nowSec >= clock.nextBellTs && firedBellRef.current !== clock.nextBellTs) {
+      firedBellRef.current = clock.nextBellTs;
+      onBellElapsed();
+    }
+  }, [clock, nowSec, onBellElapsed]);
 
   // Show up to 4 top session pills (Live + Flagship Weekend + recent settled)
   const sortedForTabs = [...sessions].sort((a, b) => {
@@ -78,7 +90,7 @@ export function MarketClock({
               {clock ? (isClosed ? `NYSE CLOSED · ${regimeLabel(clock.regime)}` : 'NYSE OPEN · LIVE BASIS') : 'SYNCING'}
             </span>
             {clock && (
-              <span className="hidden lg:inline" style={{ color: 'var(--ink-muted)' }}>
+              <span style={{ color: 'var(--ink-muted)' }}>
                 · {formatCountdown(secondsLeft)}
               </span>
             )}
@@ -162,6 +174,21 @@ export function MarketClock({
             />
             COINGECKO
           </span>
+
+          <a
+            href="/rss.xml"
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono-tabular whitespace-nowrap border px-2 py-1 text-[10.5px] font-medium tracking-wider uppercase no-underline"
+            style={{
+              borderRadius: '2px',
+              borderColor: 'var(--rule)',
+              color: 'var(--ink-muted)',
+            }}
+            title="Subscribe to automated 09:35 ET Opening Settlement & Sunday 18:00 ET Pre-Futures RSS Digests"
+          >
+            RSS
+          </a>
 
           <button
             type="button"

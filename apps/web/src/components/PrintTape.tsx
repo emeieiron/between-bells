@@ -53,44 +53,50 @@ export function PrintTape({
             )}
           </div>
           <h3 id="print-tape-heading" className="font-serif-editorial mt-0.5 text-lg font-semibold">
-            Solana DEX Print Tape ({visiblePrints.length})
+            Solana DEX Print Tape (
+            {visiblePrints.length > 100
+              ? `latest 100 of ${visiblePrints.length}`
+              : visiblePrints.length}
+            )
           </h3>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
-            <button
-              type="button"
-              onClick={() => setIssuerFilter('ALL')}
-              aria-pressed={issuerFilter === 'ALL'}
-              className="font-mono-tabular cursor-pointer px-2.5 py-1 text-[11px] border-0"
-              style={{
-                backgroundColor: issuerFilter === 'ALL' ? 'var(--ink)' : 'transparent',
-                color: issuerFilter === 'ALL' ? 'var(--bg)' : 'var(--ink-muted)',
-              }}
-            >
-              All Issuers
-            </button>
-            {issuers.map((iss) => {
-              const meta = getIssuerMeta(iss);
-              const active = issuerFilter === iss;
-              return (
-                <button
-                  key={iss}
-                  type="button"
-                  onClick={() => setIssuerFilter(iss)}
-                  aria-pressed={active}
-                  className="font-mono-tabular cursor-pointer px-2.5 py-1 text-[11px] border-0"
-                  style={{
-                    backgroundColor: active ? 'var(--ink)' : 'transparent',
-                    color: active ? 'var(--bg)' : 'var(--ink-muted)',
-                  }}
-                >
-                  {meta.shortLabel}
-                </button>
-              );
-            })}
-          </div>
+          {issuers.length > 1 && (
+            <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+              <button
+                type="button"
+                onClick={() => setIssuerFilter('ALL')}
+                aria-pressed={issuerFilter === 'ALL'}
+                className="font-mono-tabular cursor-pointer px-2.5 py-1 text-[11px] border-0"
+                style={{
+                  backgroundColor: issuerFilter === 'ALL' ? 'var(--ink)' : 'transparent',
+                  color: issuerFilter === 'ALL' ? 'var(--bg)' : 'var(--ink-muted)',
+                }}
+              >
+                All Issuers
+              </button>
+              {issuers.map((iss) => {
+                const meta = getIssuerMeta(iss);
+                const active = issuerFilter === iss;
+                return (
+                  <button
+                    key={iss}
+                    type="button"
+                    onClick={() => setIssuerFilter(iss)}
+                    aria-pressed={active}
+                    className="font-mono-tabular cursor-pointer px-2.5 py-1 text-[11px] border-0"
+                    style={{
+                      backgroundColor: active ? 'var(--ink)' : 'transparent',
+                      color: active ? 'var(--bg)' : 'var(--ink-muted)',
+                    }}
+                  >
+                    {meta.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <button
             type="button"
@@ -144,11 +150,11 @@ export function PrintTape({
                 const meta = getIssuerMeta(p.issuer ?? 'xstocks');
                 const issuerColor = theme === 'dark' ? meta.colorInk : meta.colorPaper;
                 const isWhale = p.volumeUsd >= 2500;
-                const isFresh = freshTxHashes.has(p.txHash);
+                const isFresh = freshTxHashes.has(`${p.txHash}-${p.poolAddress}`);
 
                 return (
                   <tr
-                    key={`${p.txHash}-${p.ts}`}
+                    key={`${p.txHash}-${p.poolAddress}-${p.ts}`}
                     className={`border-b ${isFresh ? 'print-flash' : ''}`}
                     style={{
                       borderColor: 'var(--rule)',

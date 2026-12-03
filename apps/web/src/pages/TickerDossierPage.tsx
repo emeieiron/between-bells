@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { DossierResponse, SwapPrint } from '@between-bells/shared';
+import type { DossierResponse, SwapPrint, TickerHistoryResponse } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
+import type { PriceTickEvent } from '../App';
 import { api } from '../lib/api';
 import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
 import { SnapBackChart } from '../components/SnapBackChart';
 import { ImpactExplorer } from '../components/ImpactExplorer';
 import { PrintTape } from '../components/PrintTape';
 import { EditorialCardDialog } from '../components/EditorialCardDialog';
+import { TickerScorecard } from '../components/TickerScorecard';
 
 interface TickerDossierPageProps {
   sessionId: string;
@@ -14,6 +16,8 @@ interface TickerDossierPageProps {
   theme: 'light' | 'dark';
   livePrints: SwapPrint[];
   freshTxHashes: Set<string>;
+  latestPriceTick: PriceTickEvent | null;
+  onSelectSession: (sessionId: string) => void;
   onBack: () => void;
 }
 
@@ -23,15 +27,19 @@ export function TickerDossierPage({
   theme,
   livePrints,
   freshTxHashes,
+  latestPriceTick,
+  onSelectSession,
   onBack,
 }: TickerDossierPageProps) {
   const [dossier, setDossier] = useState<DossierResponse | null>(null);
+  const [history, setHistory] = useState<TickerHistoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showBand, setShowBand] = useState(true);
   const [cardModalOpen, setCardModalOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setDossier(null);
     setError(null);
     api
       .getTickerDossier(sessionId, ticker)
@@ -45,6 +53,64 @@ export function TickerDossierPage({
       cancelled = true;
     };
   }, [sessionId, ticker]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setHistory(null);
+    api
+      .getTickerHistory(ticker)
+      .then((res) => {
+        if (!cancelled) setHistory(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [ticker]);
+
+  // Propagate real-time SSE price_tick updates into live dossiers so header marks never freeze
+  useEffect(() => {
+    if (!latestPriceTick) return;
+    setDossier((prev) => {
+      if (!prev || prev.session.status !== 'live' || prev.stripRow.ticker !== latestPriceTick.ticker) {
+        return prev;
+      }
+      let changed = false;
+      const issuers = prev.stripRow.issuers.map((iss) => {
+        if (iss.poolAddress !== latestPriceTick.poolAddress) return iss;
+        changed = true;
+        const driftBps =
+          Math.round(
+            ((latestPriceTick.priceUsd - prev.stripRow.refCloseUsd) / prev.stripRow.refCloseUsd) *
+              10_000 *
+              100
+          ) / 100;
+        return {
+          ...iss,
+          latestPriceUsd: Math.round(latestPriceTick.priceUsd * 10000) / 10000,
+          latestDriftBps: driftBps,
+        };
+      });
+      if (!changed) return prev;
+      const px = issuers
+        .map((i) => i.latestPriceUsd)
+        .filter((p): p is number => p !== null && p > 0);
+      const liveDisp =
+        px.length >= 2
+          ? Math.round(((Math.max(...px) - Math.min(...px)) / prev.stripRow.refCloseUsd) * 10_000 * 100) /
+            100
+          : null;
+      return {
+        ...prev,
+        stripRow: {
+          ...prev.stripRow,
+          issuers,
+          primaryDriftBps: issuers[0]?.latestDriftBps ?? prev.stripRow.primaryDriftBps,
+          liveDispersionBps: liveDisp,
+        },
+      };
+    });
+  }, [latestPriceTick]);
 
   if (error) {
     return (
@@ -88,13 +154,14 @@ export function TickerDossierPage({
             : 'var(--ink-muted)';
 
   // Merge live SSE swap prints for this ticker when viewing a live session
+  // Deduplicate by (txHash, poolAddress, ts) so atomic dual-pool arb swaps keep BOTH legs!
   const mergedPrints: SwapPrint[] = (() => {
     if (session.status !== 'live') return dossier.recentPrints;
     const tickerLive = livePrints.filter((p) => p.ticker === stripRow.ticker);
     const seen = new Set<string>();
     const out: SwapPrint[] = [];
     for (const p of [...tickerLive, ...dossier.recentPrints]) {
-      const k = `${p.txHash}-${p.ts}`;
+      const k = `${p.txHash}-${p.poolAddress}-${p.ts}`;
       if (seen.has(k)) continue;
       seen.add(k);
       out.push(p);
@@ -365,6 +432,16 @@ export function TickerDossierPage({
         {/* Right: Liquidity Fragility & Impact Explorer */}
         <ImpactExplorer row={stripRow} isSettled={session.status === 'settled'} theme={theme} />
       </div>
+
+      {/* Cross-Session Ticker Track Record & Issuer Accuracy Scorecard */}
+      {history && history.sessions.length > 0 && (
+        <TickerScorecard
+          history={history}
+          activeSessionId={session.sessionId}
+          theme={theme}
+          onSelectSession={onSelectSession}
+        />
+      )}
 
       {/* Live / Archived Print Tape */}
       <PrintTape

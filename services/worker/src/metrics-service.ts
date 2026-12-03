@@ -1,17 +1,25 @@
 import {
   getGlobalSessionWindows,
   getIssuerMeta,
+  getMarketClockState,
   getMarketRegimeAt,
   type AlignedSeriesPoint,
+  type BenchmarkOverlaySeries,
   type DossierResponse,
   type InstrumentCategory,
+  type IntradayBasisResponse,
+  type IntradayBasisRow,
   type IssuerQuoteSummary,
+  type JupiterDepthQuote,
   type OhlcvCandle,
   type SessionStatus,
   type SessionSummary,
   type SessionType,
   type StripRow,
   type TermStructureBucket,
+  type TickerHistoryPoint,
+  type TickerHistoryResponse,
+  type TickerIssuerScorecard,
   type VerdictType,
 } from '@between-bells/shared';
 import {
@@ -42,6 +50,22 @@ export interface LiveQuoteSnapshot {
   ts: number;
 }
 
+export function getMacroBenchmarkForTicker(
+  ticker: string,
+  category: InstrumentCategory
+): { symbol: string; label: string; kind: 'crypto' | 'futures' } {
+  if (category === 'Crypto-Proxy') {
+    return { symbol: 'BTC-USD', label: 'BTC Spot', kind: 'crypto' };
+  }
+  if (category === 'Commodity' || ticker === 'GLD') {
+    return { symbol: 'GC=F', label: 'COMEX Gold (GC)', kind: 'futures' };
+  }
+  if (ticker === 'SPY') {
+    return { symbol: 'ES=F', label: 'CME S&P 500 (ES)', kind: 'futures' };
+  }
+  return { symbol: 'NQ=F', label: 'CME Nasdaq-100 (NQ)', kind: 'futures' };
+}
+
 export class WorkerMetricsService {
   constructor(private readonly store: D1Store) {}
 
@@ -52,11 +76,13 @@ export class WorkerMetricsService {
     const session = await this.store.getSession(sessionId);
     if (!session) return [];
 
-    const [instruments, poolsAll, refsList, latestSnaps] = await Promise.all([
+    const [instruments, poolsAll, refsList, latestSnaps, baselinesMap, latestJup] = await Promise.all([
       this.store.getInstruments(),
       this.store.getActivePools(),
       this.store.getReferencePrices(sessionId),
       this.store.getLatestSnapshotsAllPools(),
+      this.store.getLatestPoolBaselinesBefore(session.close_date),
+      this.store.getLatestJupiterDepthAllPools(),
     ]);
 
     const refs = new Map(refsList.map((r) => [r.ticker, r]));
@@ -68,15 +94,31 @@ export class WorkerMetricsService {
     }
 
     const nowTs = Math.floor(Date.now() / 1000);
-    const isSettled = session.status === 'settled';
+    const isSettled = session.status === 'settled' || session.status === 'settling';
     const seriesEndTs = isSettled ? session.open_ts + 4 * 3600 : Math.min(nowTs, session.open_ts);
 
-    // Bulk-load session data across all pools in 4 total D1 queries (instead of 92 per-pool queries!)
-    const [allCandles, allSessionSnaps, allWeekdayReserves, allSessionPrints] = await Promise.all([
+    // Only scan raw 14-day REGULAR_HOURS snapshots if daily pool_baselines table isn't populated yet
+    const needsRawBaseline = baselinesMap.size === 0;
+    const [
+      allCandles,
+      allSessionSnaps,
+      allWeekdayReserves,
+      allSessionPrints,
+      allPrintCounts,
+      allSessionJup,
+      allSpotBenchmarks,
+    ] = await Promise.all([
       this.store.getAllOhlcvInRange('5m', session.close_ts - 3600, seriesEndTs),
       this.store.getAllSnapshotsInRange(session.close_ts, session.open_ts),
-      this.store.getAllWeekdayBaselineReserves(session.close_ts - 14 * 86_400),
+      needsRawBaseline
+        ? this.store.getAllWeekdayBaselineReserves(session.close_ts - 14 * 86_400, session.close_ts)
+        : Promise.resolve(new Map<string, number[]>()),
       this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 400),
+      this.store.getAllSwapPrintCountsInRange(session.close_ts, session.open_ts),
+      this.store.getAllJupiterDepthInRange(session.close_ts, session.open_ts),
+      isSettled
+        ? this.store.getAllBenchmarkCandlesInRange(session.open_ts, session.open_ts + 4 * 3600)
+        : Promise.resolve(new Map<string, Array<{ ts: number; close: number }>>()),
     ]);
 
     const candlesByPool = new Map<string, OhlcvCandle[]>();
@@ -119,8 +161,11 @@ export class WorkerMetricsService {
       for (const pool of orderedPools) {
         const candles = candlesByPool.get(pool.pool_address) ?? [];
         const sessionSnaps = snapsByPool.get(pool.pool_address) ?? [];
+        const baseline = baselinesMap.get(pool.pool_address);
         const weekdayReserves = allWeekdayReserves.get(pool.pool_address) ?? [];
         const prints = printsByPool.get(pool.pool_address) ?? [];
+        const exactTradeCount = allPrintCounts.get(pool.pool_address) ?? prints.length;
+        const jupRows = allSessionJup.get(pool.pool_address) ?? [];
 
         candlesByIssuer.set(pool.issuer, candles);
 
@@ -131,7 +176,6 @@ export class WorkerMetricsService {
         const sessionVol = offHoursCandles.reduce((acc, c) => acc + c.volumeUsd, 0);
         totalVolumeUsd += sessionVol;
 
-        // Exclude zero-volume ghost candles and sub-$25 dust candles from price/dispersion/peak metrics
         const meaningfulOffHours = filterMeaningfulCandles(offHoursCandles);
         for (const c of meaningfulOffHours) {
           let mapAtTs = alignedCloseByTs.get(c.ts);
@@ -161,9 +205,40 @@ export class WorkerMetricsService {
         const offHoursReserves = sessionSnaps.map((s) => s.reserve_usd).filter((r) => r > 0);
         const offHoursMedianReserveUsd =
           median(offHoursReserves) ?? liveQuote?.reserveUsd ?? latestSnap?.reserve_usd ?? null;
-        const weekdayMedianReserveUsd = median(weekdayReserves);
+        const weekdayMedianReserveUsd =
+          baseline?.weekday_median_reserve_usd ?? median(weekdayReserves);
         const currentReserveUsd =
           liveQuote?.reserveUsd ?? offHoursMedianReserveUsd ?? latestSnap?.reserve_usd ?? null;
+
+        // Live / session Jupiter executable depth & CLMM fragility ratio
+        let jupiterDepth: JupiterDepthQuote | null = null;
+        if (jupRows.length > 0) {
+          const lastJ = jupRows[jupRows.length - 1];
+          const med1k = median(jupRows.map((j) => j.round_trip_1k_bps));
+          const med10k = median(jupRows.map((j) => j.round_trip_10k_bps));
+          const medB10 = median(
+            jupRows.map((j) => j.buy_impact_10k_bps).filter((v): v is number => v !== null)
+          );
+          const medB25 = median(
+            jupRows.map((j) => j.buy_impact_25k_bps).filter((v): v is number => v !== null)
+          );
+          jupiterDepth = {
+            ts: lastJ.ts,
+            roundTrip1kBps: round(med1k ?? lastJ.round_trip_1k_bps, 1),
+            roundTrip10kBps: round(med10k ?? lastJ.round_trip_10k_bps, 1),
+            buyImpact10kBps: medB10 !== null ? round(medB10, 1) : lastJ.buy_impact_10k_bps,
+            buyImpact25kBps: medB25 !== null ? round(medB25, 1) : lastJ.buy_impact_25k_bps,
+          };
+        } else if (!isSettled) {
+          jupiterDepth = latestJup.get(pool.pool_address) ?? null;
+        }
+
+        const jupiterFragilityRatio =
+          jupiterDepth &&
+          baseline?.weekday_median_rt10k_bps &&
+          baseline.weekday_median_rt10k_bps > 0
+            ? round(jupiterDepth.roundTrip10kBps / baseline.weekday_median_rt10k_bps, 2)
+            : null;
 
         issuerSummaries.push({
           issuer: pool.issuer,
@@ -187,9 +262,11 @@ export class WorkerMetricsService {
             offHoursMedianReserveUsd !== null ? Math.round(offHoursMedianReserveUsd) : null,
           fragilityRatio: computeFragilityRatio(weekdayMedianReserveUsd, offHoursMedianReserveUsd),
           sessionVolumeUsd: Math.round(sessionVol),
-          tradeCount: prints.length,
+          tradeCount: exactTradeCount,
           empiricalImpactBpsPer10k: computeEmpiricalImpactBpsPer10k(prints),
           costToMove1PctUsd: computeCostToMove1PctUsd(currentReserveUsd),
+          jupiterDepth,
+          jupiterFragilityRatio,
           top10HolderPct: pool.top10_holder_pct,
           holderCount: pool.holder_count,
         });
@@ -277,15 +354,17 @@ export class WorkerMetricsService {
         snapBackTotalBps = dec.snapBackTotalBps;
         discoverySharePct = dec.discoverySharePct;
         verdict = dec.verdict;
+        const spotCandles = allSpotBenchmarks.get(inst.ticker) ?? [];
         convergenceMinutes = computeConvergenceMinutes({
           candles: primaryCandles,
           officialOpenUsd: ref.open_usd,
           openTs: session.open_ts,
           toleranceBps: 25,
+          spotCandles,
         });
       }
 
-      rows.push({
+      const row: StripRow = {
         sessionId,
         ticker: inst.ticker,
         name: inst.name,
@@ -308,21 +387,100 @@ export class WorkerMetricsService {
         convergenceMinutes,
         modelBandBreachPct,
         totalVolumeUsd: Math.round(totalVolumeUsd),
-        fragilityRatio: primary.fragilityRatio,
+        fragilityRatio: primary.jupiterFragilityRatio ?? primary.fragilityRatio,
         costToMove1PctUsd: primary.costToMove1PctUsd,
         empiricalImpactBpsPer10k: primary.empiricalImpactBpsPer10k,
         verdict,
+      };
+      row.isIssuerDepeg = isIssuerSpecificDepeg(row);
+      rows.push(row);
+    }
+
+    try {
+      await this.store.upsertSessionMetricsBatch(rows);
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: 'd1_metrics_write_deferred',
+          sessionId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+
+    if (rows.length > 0 && (session.status === 'settled' || session.status === 'settling')) {
+      const { headline, summary } = this.synthesizeDispatchCopy(session, rows);
+      try {
+        await this.store.updateSessionEditorial(sessionId, headline, summary);
+      } catch (err) {
+        console.warn(
+          JSON.stringify({
+            event: 'd1_editorial_write_deferred',
+            sessionId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        );
+      }
+      await this.store.upsertEditorialDigest({
+        digest_id: `settlement-${sessionId}`,
+        kind: 'opening_settlement',
+        session_id: sessionId,
+        title: `${session.label} — ${headline}`,
+        summary,
+        link_path: `/session/${encodeURIComponent(sessionId)}`,
+        pub_ts: session.open_ts + 300,
       });
     }
 
-    await this.store.upsertSessionMetricsBatch(rows);
+    return rows;
+  }
 
-    if (rows.length > 0 && session.status === 'settled') {
-      const { headline, summary } = this.synthesizeDispatchCopy(session, rows);
-      await this.store.updateSessionEditorial(sessionId, headline, summary);
+  public async publishSundayPreFuturesDigest(sessionId: string): Promise<void> {
+    const session = await this.store.getSession(sessionId);
+    if (!session || session.dark_end_ts <= session.dark_start_ts) return;
+    const rows = await this.store.getSessionStripRows(sessionId);
+    if (rows.length === 0) return;
+
+    const totalVol = rows.reduce((a, r) => a + r.totalVolumeUsd, 0);
+    const volStr =
+      totalVol >= 1_000_000
+        ? `$${(totalVol / 1_000_000).toFixed(2)}M`
+        : `$${Math.round(totalVol / 1_000).toLocaleString()}K`;
+
+    const biggestMover = [...rows]
+      .filter((r) => r.primaryDriftBps !== null)
+      .sort((a, b) => Math.abs(b.primaryDriftBps ?? 0) - Math.abs(a.primaryDriftBps ?? 0))[0];
+    const widestSplit = [...rows]
+      .filter((r) => r.peakDispersionBps !== null)
+      .sort((a, b) => (b.peakDispersionBps ?? 0) - (a.peakDispersionBps ?? 0))[0];
+
+    const title = biggestMover
+      ? `Pre-Futures Brief (${session.label}): ${biggestMover.ticker} ${biggestMover.primaryDriftBps! >= 0 ? '+' : ''}${Math.round(biggestMover.primaryDriftBps!)} bps Ahead of Sunday 18:00 ET CME Open`
+      : `Pre-Futures Brief (${session.label}): ${volStr} Traded Through True Dark Window`;
+
+    const parts: string[] = [
+      `Entering Sunday 18:00 ET CME equity index futures open (${session.close_date} → ${session.open_date}), ${rows.length} Solana tokenized equities traded ${volStr} in tracked USDC volume during True Dark hours.`,
+    ];
+    if (biggestMover && biggestMover.primaryDriftBps !== null) {
+      parts.push(
+        `Largest off-hours dislocation: ${biggestMover.ticker} at ${biggestMover.primaryDriftBps >= 0 ? '+' : ''}${biggestMover.primaryDriftBps.toFixed(0)} bps vs. ${session.close_date} close.`
+      );
+    }
+    if (widestSplit && widestSplit.peakDispersionBps !== null) {
+      parts.push(
+        `Peak cross-issuer fragmentation: ${widestSplit.ticker} at ${widestSplit.peakDispersionBps.toFixed(0)} bps between xStocks and Backpack.`
+      );
     }
 
-    return rows;
+    await this.store.upsertEditorialDigest({
+      digest_id: `pre-futures-${sessionId}`,
+      kind: 'sunday_pre_futures',
+      session_id: sessionId,
+      title,
+      summary: parts.join(' '),
+      link_path: `/session/${encodeURIComponent(sessionId)}`,
+      pub_ts: session.dark_end_ts,
+    });
   }
 
   private synthesizeDispatchCopy(
@@ -330,22 +488,29 @@ export class WorkerMetricsService {
     rows: StripRow[]
   ): { headline: string; summary: string } {
     const totalVol = rows.reduce((a, r) => a + r.totalVolumeUsd, 0);
-    const tlps = rows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
+    const depegRows = rows.filter((r) => r.isIssuerDepeg ?? isIssuerSpecificDepeg(r));
+    const marketWideRows = rows.filter((r) => !(r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)));
+    const cleanRows = marketWideRows.length > 0 ? marketWideRows : rows;
+
+    const tlps = cleanRows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
     const medianTlp = median(tlps) ?? 0;
     const meanTlp = mean(tlps) ?? 0;
 
-    const depegRows = rows.filter((r) => isIssuerSpecificDepeg(r));
-    const marketWideRows = rows.filter((r) => !isIssuerSpecificDepeg(r));
-
-    const biggestOvershoot = [...marketWideRows]
-      .filter((r) => r.realizedTlpBps !== null)
+    // Only call a ticker a "Snap-Back" leader when its verdict is actually PARTIAL_OVERSHOOT or MIRAGE_REVERSAL
+    const biggestSnapBack = [...cleanRows]
+      .filter(
+        (r) =>
+          r.realizedTlpBps !== null &&
+          (r.verdict === 'PARTIAL_OVERSHOOT' || r.verdict === 'MIRAGE_REVERSAL')
+      )
       .sort((a, b) => (b.realizedTlpBps ?? 0) - (a.realizedTlpBps ?? 0))[0];
+
     const widestSplit = [...rows]
       .filter((r) => r.peakDispersionBps !== null)
       .sort((a, b) => (b.peakDispersionBps ?? 0) - (a.peakDispersionBps ?? 0))[0];
 
-    const discCount = rows.filter((r) => r.verdict === 'PRICE_DISCOVERY').length;
-    const mirageCount = rows.filter(
+    const discCount = cleanRows.filter((r) => r.verdict === 'PRICE_DISCOVERY').length;
+    const mirageCount = cleanRows.filter(
       (r) => r.verdict === 'MIRAGE_REVERSAL' || r.verdict === 'PARTIAL_OVERSHOOT'
     ).length;
 
@@ -355,18 +520,18 @@ export class WorkerMetricsService {
         : `$${Math.round(totalVol / 1_000).toLocaleString()}K`;
 
     const headline =
-      biggestOvershoot && (biggestOvershoot.realizedTlpBps ?? 0) >= 35
-        ? `${biggestOvershoot.ticker} Leads ${Math.round(biggestOvershoot.realizedTlpBps!)} bps Snap-Back Across ${volStr} Off-Hours Tape`
+      biggestSnapBack && (biggestSnapBack.realizedTlpBps ?? 0) >= 35
+        ? `${biggestSnapBack.ticker} Leads ${Math.round(biggestSnapBack.realizedTlpBps!)} bps Snap-Back Across ${volStr} Off-Hours Tape`
         : discCount >= mirageCount
-          ? `Solana Tape Tracks the Bell: ${discCount}/${rows.length} Tickers Validate Price Discovery`
+          ? `Solana Tape Tracks the Bell: ${discCount}/${cleanRows.length} Tickers Validate Price Discovery`
           : `${Math.round(medianTlp)} bps Median Realized TLP Paid Across ${session.duration_hours}h Closure`;
 
     const parts: string[] = [
-      `Across ${session.duration_hours} hours of closed NYSE/Nasdaq rails (${session.close_date} → ${session.open_date}), ${rows.length} Solana tokenized equities printed ${volStr} in tracked USDC volume with a median Realized TLP of ${medianTlp.toFixed(1)} bps (mean ${meanTlp.toFixed(1)} bps).`,
+      `Across ${session.duration_hours} hours of closed NYSE/Nasdaq rails (${session.close_date} → ${session.open_date}), ${rows.length} Solana tokenized equities printed ${volStr} in tracked USDC volume with a median Realized TLP of ${medianTlp.toFixed(1)} bps (mean ${meanTlp.toFixed(1)} bps ex-depegs).`,
     ];
-    if (biggestOvershoot && (biggestOvershoot.realizedTlpBps ?? 0) > 0) {
+    if (biggestSnapBack && (biggestSnapBack.realizedTlpBps ?? 0) > 0) {
       parts.push(
-        `${biggestOvershoot.ticker} posted the steepest broad opening reversal at ${biggestOvershoot.realizedTlpBps!.toFixed(0)} bps (${biggestOvershoot.verdict.replace('_', ' ').toLowerCase()}).`
+        `${biggestSnapBack.ticker} posted the steepest broad opening reversal at ${biggestSnapBack.realizedTlpBps!.toFixed(0)} bps (${biggestSnapBack.verdict.replace('_', ' ').toLowerCase()}).`
       );
     }
     if (depegRows.length > 0) {
@@ -390,13 +555,22 @@ export class WorkerMetricsService {
   public async getSessionSummary(sessionId: string): Promise<SessionSummary | null> {
     const s = await this.store.getSession(sessionId);
     if (!s) return null;
-    const rows = await this.store.getSessionStripRows(sessionId);
+    let rows = await this.store.getSessionStripRows(sessionId);
+    if (rows.length === 0) {
+      rows = await this.recomputeSession(sessionId);
+    }
     return this.buildSummaryFromRows(s, rows);
   }
 
-  private buildSummaryFromRows(s: DbSession, rows: StripRow[]): SessionSummary {
+  public buildSummaryFromRows(s: DbSession, rows: StripRow[]): SessionSummary {
     const aggregateVolumeUsd = rows.reduce((acc, r) => acc + r.totalVolumeUsd, 0);
-    const tlpValues = rows
+    const depegTickers = rows
+      .filter((r) => r.isIssuerDepeg ?? isIssuerSpecificDepeg(r))
+      .map((r) => r.ticker);
+    const cleanRows = rows.filter((r) => !(r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)));
+    const tlpSource = cleanRows.length > 0 ? cleanRows : rows;
+
+    const tlpValues = tlpSource
       .map((r) => r.realizedTlpBps)
       .filter((v): v is number => v !== null);
     const meanRealizedTlpBps = mean(tlpValues);
@@ -419,6 +593,16 @@ export class WorkerMetricsService {
       verdictBreakdown[r.verdict] = (verdictBreakdown[r.verdict] ?? 0) + 1;
     }
 
+    // Derive editorial headline/summary directly from live rows on settled/settling sessions
+    // so editorial copy is never stale or out of sync with depeg-excluded metrics
+    let editorialHeadline = s.editorial_headline;
+    let editorialSummary = s.editorial_summary;
+    if (rows.length > 0 && (s.status === 'settled' || s.status === 'settling')) {
+      const synth = this.synthesizeDispatchCopy(s, rows);
+      editorialHeadline = synth.headline;
+      editorialSummary = synth.summary;
+    }
+
     return {
       sessionId: s.session_id,
       sessionType: s.session_type as SessionType,
@@ -431,8 +615,8 @@ export class WorkerMetricsService {
       darkEndTs: s.dark_end_ts,
       durationHours: s.duration_hours,
       status: s.status as SessionStatus,
-      editorialHeadline: s.editorial_headline,
-      editorialSummary: s.editorial_summary,
+      editorialHeadline,
+      editorialSummary,
       aggregateVolumeUsd: Math.round(aggregateVolumeUsd),
       meanRealizedTlpBps: meanRealizedTlpBps !== null ? round(meanRealizedTlpBps, 1) : null,
       medianRealizedTlpBps: medianRealizedTlpBps !== null ? round(medianRealizedTlpBps, 1) : null,
@@ -440,18 +624,32 @@ export class WorkerMetricsService {
       medianFragilityRatio: medianFragilityRatio !== null ? round(medianFragilityRatio, 2) : null,
       tickerCount: rows.length,
       dualIssuerCount: rows.filter((r) => r.isDualIssuer).length,
+      depegTickers,
       verdictBreakdown,
     };
   }
 
-  public async getAllSessionSummaries(): Promise<SessionSummary[]> {
-    const sessions = await this.store.getSessions();
-    const out: SessionSummary[] = [];
-    for (const s of sessions) {
-      const rows = await this.store.getSessionStripRows(s.session_id);
-      out.push(this.buildSummaryFromRows(s, rows));
+  private async ensureAllSessionMetrics(
+    sessions: DbSession[],
+    grouped: Map<string, StripRow[]>
+  ): Promise<Map<string, StripRow[]>> {
+    const missing = sessions.filter((s) => (grouped.get(s.session_id)?.length ?? 0) === 0);
+    if (missing.length === 0) return grouped;
+    for (const s of missing) {
+      const computed = await this.recomputeSession(s.session_id);
+      if (computed.length > 0) grouped.set(s.session_id, computed);
     }
-    return out;
+    return grouped;
+  }
+
+  /** Zero N+1: 2 total D1 queries regardless of archive depth (with in-memory fallback if uncached). */
+  public async getAllSessionSummaries(): Promise<SessionSummary[]> {
+    const [sessions, rawGrouped] = await Promise.all([
+      this.store.getSessions(),
+      this.store.getAllSessionMetricsGrouped(),
+    ]);
+    const grouped = await this.ensureAllSessionMetrics(sessions, rawGrouped);
+    return sessions.map((s) => this.buildSummaryFromRows(s, grouped.get(s.session_id) ?? []));
   }
 
   public async buildDossier(
@@ -459,33 +657,42 @@ export class WorkerMetricsService {
     ticker: string,
     opts?: { issuer?: string; minUsd?: number }
   ): Promise<DossierResponse | null> {
-    const session = await this.getSessionSummary(sessionId);
-    if (!session) return null;
+    const upperTicker = ticker.toUpperCase();
+    // Validate instrument exists BEFORE touching metrics (blocks 404 recompute DoS)
+    const [sessionRow, inst] = await Promise.all([
+      this.store.getSession(sessionId),
+      this.store.getInstrument(upperTicker),
+    ]);
+    if (!sessionRow || !inst) return null;
 
-    let stripRow = await this.store.getSessionStripRow(sessionId, ticker.toUpperCase());
-    if (!stripRow) {
-      await this.recomputeSession(sessionId);
-      stripRow = await this.store.getSessionStripRow(sessionId, ticker.toUpperCase());
+    let allSessionRows = await this.store.getSessionStripRows(sessionId);
+    if (allSessionRows.length === 0) {
+      allSessionRows = await this.recomputeSession(sessionId);
     }
+    const stripRow = allSessionRows.find((r) => r.ticker === upperTicker) ?? null;
     if (!stripRow) return null;
+    const session = this.buildSummaryFromRows(sessionRow, allSessionRows);
 
     const pools = await this.store.getPoolsByTicker(stripRow.ticker);
     const startTs = session.closeTs - 3600;
     const endTs =
-      session.status === 'settled'
+      session.status === 'settled' || session.status === 'settling'
         ? session.openTs + 2 * 3600
         : Math.min(Math.floor(Date.now() / 1000), session.openTs + 2 * 3600);
+
+    const macroBench = getMacroBenchmarkForTicker(stripRow.ticker, stripRow.category);
+
+    const [candleBatches, macroCandles, extHoursCandles] = await Promise.all([
+      Promise.all(pools.map((p) => this.store.getOhlcv(p.pool_address, '5m', startTs, endTs))),
+      this.store.getBenchmarkCandles(macroBench.symbol, startTs, endTs),
+      this.store.getBenchmarkCandles(stripRow.ticker, startTs, endTs),
+    ]);
 
     const tsSet = new Set<number>();
     const candlesMap = new Map<string, Map<number, { close: number; volumeUsd: number }>>();
 
-    const candleBatches = await Promise.all(
-      pools.map((p) => this.store.getOhlcv(p.pool_address, '5m', startTs, endTs))
-    );
-
     pools.forEach((pool, idx) => {
       const map = new Map<number, { close: number; volumeUsd: number }>();
-      // Exclude zero-volume ghost candles and penny dust prints from chart series & dispersion
       const meaningful = filterMeaningfulCandles(candleBatches[idx]);
       for (const c of meaningful) {
         tsSet.add(c.ts);
@@ -551,6 +758,42 @@ export class WorkerMetricsService {
       });
     }
 
+    // Build benchmark overlay curves anchored to their bar nearest session.closeTs
+    const benchmarks: BenchmarkOverlaySeries[] = [];
+    if (macroCandles.length >= 2) {
+      const anchorBar =
+        [...macroCandles].reverse().find((c) => c.ts <= session.closeTs) ?? macroCandles[0];
+      if (anchorBar && anchorBar.close > 0) {
+        benchmarks.push({
+          symbol: macroBench.symbol,
+          label: macroBench.label,
+          kind: macroBench.kind,
+          points: macroCandles.map((c) => ({
+            ts: c.ts,
+            priceUsd: round(c.close, 2),
+            driftBps: round(computeDriftBps(c.close, anchorBar.close), 2),
+          })),
+        });
+      }
+    }
+    if (extHoursCandles.length >= 2) {
+      benchmarks.push({
+        symbol: stripRow.ticker,
+        label: `Wall St Ext-Hours (${stripRow.ticker})`,
+        kind: 'extended_hours',
+        points: extHoursCandles.map((c) => ({
+          ts: c.ts,
+          priceUsd: round(c.close, 2),
+          driftBps: round(computeDriftBps(c.close, stripRow.refCloseUsd), 2),
+        })),
+      });
+    }
+
+    const primaryJup = stripRow.issuers[0]?.jupiterDepth;
+    const noArbFrictionBps = primaryJup
+      ? round(primaryJup.roundTrip10kBps, 1)
+      : 50; // conservative 2 × 25 bps pool fee baseline when Jupiter quote absent
+
     const filteredPools = opts?.issuer ? pools.filter((p) => p.issuer === opts.issuer) : pools;
     const recentPrints = await this.store.getSwapPrints({
       poolAddresses: filteredPools.map((p) => p.pool_address),
@@ -561,25 +804,33 @@ export class WorkerMetricsService {
     });
 
     const issuerNames = stripRow.issuers.map((i) => getIssuerMeta(i.issuer).label).join(' vs. ');
-    const methodologyNote = `Tracking ${stripRow.ticker} across ${issuerNames} on Solana DEXs against official ${stripRow.exchange} close ($${stripRow.refCloseUsd.toFixed(2)}). Expanding ±1σ corridor calibrated to 30d annualized equity volatility (${(stripRow.volatility30dAnn * 100).toFixed(1)}%). Operationalizes the Liquidity-of-Time Premium (TLP; Borjigin & He, 2025) adapted for two-sided spot tokenized equities.`;
+    const methodologyNote = `Tracking ${stripRow.ticker} across ${issuerNames} on Solana DEXs against official ${stripRow.exchange} close ($${stripRow.refCloseUsd.toFixed(2)}). Expanding ±1σ diffusion corridor calibrated to 30d annualized equity volatility (${(stripRow.volatility30dAnn * 100).toFixed(1)}%). Measures off-hours temporary price pressure and opening reversal (Borjigin & He, 2025 §5.4) adapted for two-sided spot tokenized equities.`;
 
     return {
       session,
       stripRow,
       series,
       recentPrints,
+      benchmarks,
+      noArbFrictionBps,
       methodologyNote,
     };
   }
 
+  /** Zero N+1: 2 total D1 queries regardless of archive depth. Excludes single-issuer depegs from TLP stats. */
   public async buildTermStructure(): Promise<TermStructureBucket[]> {
-    const settled = (await this.store.getSessions()).filter((s) => s.status === 'settled');
-    const grouped = new Map<SessionType, DbSession[]>();
+    const [sessionsAll, rawGrouped] = await Promise.all([
+      this.store.getSessions(),
+      this.store.getAllSessionMetricsGrouped(),
+    ]);
+    const settled = sessionsAll.filter((s) => s.status === 'settled');
+    const grouped = await this.ensureAllSessionMetrics(settled, rawGrouped);
+    const groupedSessions = new Map<SessionType, DbSession[]>();
     for (const s of settled) {
       const st = s.session_type as SessionType;
-      const arr = grouped.get(st) ?? [];
+      const arr = groupedSessions.get(st) ?? [];
       arr.push(s);
-      grouped.set(st, arr);
+      groupedSessions.set(st, arr);
     }
 
     const order: Array<{ type: SessionType; label: string }> = [
@@ -591,19 +842,21 @@ export class WorkerMetricsService {
 
     const buckets: TermStructureBucket[] = [];
     for (const { type, label } of order) {
-      const sessions = grouped.get(type) ?? [];
+      const sessions = groupedSessions.get(type) ?? [];
       if (sessions.length === 0) continue;
 
       const allRows: StripRow[] = [];
       for (const s of sessions) {
-        allRows.push(...(await this.store.getSessionStripRows(s.session_id)));
+        allRows.push(...(grouped.get(s.session_id) ?? []));
       }
+      const cleanRows = allRows.filter((r) => !(r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)));
+      const tlpSource = cleanRows.length > 0 ? cleanRows : allRows;
 
       const avgDur = mean(sessions.map((s) => s.duration_hours)) ?? 0;
-      const absDrifts = allRows
+      const absDrifts = tlpSource
         .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
         .filter((v): v is number => v !== null);
-      const tlps = allRows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
+      const tlps = tlpSource.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
       const disps = allRows
         .map((r) => r.peakDispersionBps)
         .filter((v): v is number => v !== null);
@@ -624,5 +877,227 @@ export class WorkerMetricsService {
     }
 
     return buckets;
+  }
+
+  /** Cross-Session Ticker Profile & xStocks vs. Backpack Head-to-Head Accuracy Scorecard. */
+  public async buildTickerHistory(ticker: string): Promise<TickerHistoryResponse | null> {
+    const upper = ticker.toUpperCase();
+    const [inst, sessionsAll, rawHistoryRows] = await Promise.all([
+      this.store.getInstrument(upper),
+      this.store.getSessions(),
+      this.store.getTickerMetricsHistory(upper),
+    ]);
+    if (!inst) return null;
+
+    const historyBySession = new Map(rawHistoryRows.map((h) => [h.sessionId, h.row]));
+    for (const s of sessionsAll) {
+      if (!historyBySession.has(s.session_id)) {
+        const computed = await this.recomputeSession(s.session_id);
+        const hit = computed.find((r) => r.ticker === upper);
+        if (hit) historyBySession.set(s.session_id, hit);
+      }
+    }
+    const historyRows = sessionsAll
+      .map((s) => {
+        const row = historyBySession.get(s.session_id);
+        return row ? { sessionId: s.session_id, row } : null;
+      })
+      .filter((x): x is { sessionId: string; row: StripRow } => x !== null);
+
+    const sessionById = new Map(sessionsAll.map((s) => [s.session_id, s]));
+    const points: TickerHistoryPoint[] = [];
+    const issuerAcc = new Map<
+      string,
+      {
+        tokenSymbol: string;
+        errors: number[];
+        depegs: number;
+        reserves: number[];
+        rt10ks: number[];
+      }
+    >();
+
+    for (const { sessionId, row } of historyRows) {
+      const s = sessionById.get(sessionId);
+      if (!s) continue;
+      const isDepeg = row.isIssuerDepeg ?? isIssuerSpecificDepeg(row);
+
+      points.push({
+        sessionId,
+        sessionType: s.session_type as SessionType,
+        label: s.label,
+        closeDate: s.close_date,
+        openDate: s.open_date,
+        durationHours: s.duration_hours,
+        refCloseUsd: row.refCloseUsd,
+        officialOpenUsd: row.officialOpenUsd,
+        officialGapBps: row.officialGapBps,
+        primaryDriftBps: row.primaryDriftBps,
+        realizedTlpBps: row.realizedTlpBps,
+        discoverySharePct: row.discoverySharePct,
+        peakDispersionBps: row.peakDispersionBps,
+        convergenceMinutes: row.convergenceMinutes,
+        totalVolumeUsd: row.totalVolumeUsd,
+        verdict: row.verdict,
+        isIssuerDepeg: isDepeg,
+      });
+
+      if (s.status === 'settled' && row.officialOpenUsd && row.officialOpenUsd > 0) {
+        const issuerGaps = row.issuers.map((iss) => ({
+          iss,
+          gap:
+            iss.preOpenPriceUsd && iss.preOpenPriceUsd > 0
+              ? Math.abs(((iss.preOpenPriceUsd - row.officialOpenUsd!) / row.officialOpenUsd!) * 10_000)
+              : null,
+        }));
+        const validGaps = issuerGaps.filter((x) => x.gap !== null).map((x) => x.gap!);
+        const minGap = validGaps.length >= 2 ? Math.min(...validGaps) : null;
+
+        for (const { iss, gap } of issuerGaps) {
+          let acc = issuerAcc.get(iss.issuer);
+          if (!acc) {
+            acc = { tokenSymbol: iss.tokenSymbol, errors: [], depegs: 0, reserves: [], rt10ks: [] };
+            issuerAcc.set(iss.issuer, acc);
+          }
+          if (gap !== null) {
+            acc.errors.push(gap);
+            if (minGap !== null && gap >= 200 && minGap <= 100 && gap - minGap >= 200) {
+              acc.depegs += 1;
+            }
+          }
+          if (iss.reserveUsd && iss.reserveUsd > 0) acc.reserves.push(iss.reserveUsd);
+          if (iss.jupiterDepth?.roundTrip10kBps) acc.rt10ks.push(iss.jupiterDepth.roundTrip10kBps);
+        }
+      }
+    }
+
+    const settledPts = points.filter((p) => p.verdict !== 'LIVE');
+    const settledCount = settledPts.length;
+    const discCount = settledPts.filter((p) => p.verdict === 'PRICE_DISCOVERY').length;
+    const mirageCount = settledPts.filter(
+      (p) => p.verdict === 'MIRAGE_REVERSAL' || p.verdict === 'PARTIAL_OVERSHOOT'
+    ).length;
+
+    const cleanSettled = settledPts.filter((p) => !p.isIssuerDepeg);
+    const tlpVals = (cleanSettled.length > 0 ? cleanSettled : settledPts)
+      .map((p) => p.realizedTlpBps)
+      .filter((v): v is number => v !== null);
+    const dispVals = settledPts
+      .map((p) => p.peakDispersionBps)
+      .filter((v): v is number => v !== null);
+    const convVals = settledPts
+      .map((p) => p.convergenceMinutes)
+      .filter((v): v is number => v !== null);
+
+    const issuerScorecard: TickerIssuerScorecard[] = [...issuerAcc.entries()].map(([issuer, acc]) => ({
+      issuer,
+      tokenSymbol: acc.tokenSymbol,
+      sessionsCount: acc.errors.length,
+      medianAbsOpenErrorBps: acc.errors.length ? round(median(acc.errors)!, 1) : null,
+      meanAbsOpenErrorBps: acc.errors.length ? round(mean(acc.errors)!, 1) : null,
+      depegCount: acc.depegs,
+      medianReserveUsd: acc.reserves.length ? Math.round(median(acc.reserves)!) : null,
+      medianRoundTrip10kBps: acc.rt10ks.length ? round(median(acc.rt10ks)!, 1) : null,
+    }));
+
+    return {
+      ticker: inst.ticker,
+      name: inst.name,
+      exchange: inst.exchange,
+      category: inst.category as InstrumentCategory,
+      settledSessions: settledCount,
+      priceDiscoveryRatePct: settledCount > 0 ? round((discCount / settledCount) * 100, 1) : null,
+      mirageRatePct: settledCount > 0 ? round((mirageCount / settledCount) * 100, 1) : null,
+      medianRealizedTlpBps: tlpVals.length ? round(median(tlpVals)!, 1) : null,
+      medianPeakDispersionBps: dispVals.length ? round(median(dispVals)!, 1) : null,
+      medianConvergenceMinutes: convVals.length ? Math.round(median(convVals)!) : null,
+      issuerScorecard,
+      sessions: points,
+    };
+  }
+
+  /** Live REGULAR_HOURS Intraday RWA Basis Strip: Solana DEX marks vs. live Wall Street spot. */
+  public async buildIntradayBasis(
+    liveQuotes?: Record<string, LiveQuoteSnapshot>
+  ): Promise<IntradayBasisResponse> {
+    const nowTs = Math.floor(Date.now() / 1000);
+    const clock = getMarketClockState(nowTs);
+    const [instruments, poolsAll, latestSnaps, latestBench, latestJup] = await Promise.all([
+      this.store.getInstruments(),
+      this.store.getActivePools(),
+      this.store.getLatestSnapshotsAllPools(),
+      this.store.getLatestBenchmarkAllSymbols(),
+      this.store.getLatestJupiterDepthAllPools(),
+    ]);
+
+    const poolsByTicker = new Map<string, typeof poolsAll>();
+    for (const p of poolsAll) {
+      const list = poolsByTicker.get(p.ticker) ?? [];
+      list.push(p);
+      poolsByTicker.set(p.ticker, list);
+    }
+
+    const rows: IntradayBasisRow[] = [];
+    for (const inst of instruments) {
+      const pools = poolsByTicker.get(inst.ticker) ?? [];
+      if (pools.length === 0) continue;
+      const ordered = [...pools].sort((a, b) => {
+        if (a.issuer === 'xstocks' && b.issuer !== 'xstocks') return -1;
+        if (b.issuer === 'xstocks' && a.issuer !== 'xstocks') return 1;
+        return a.issuer.localeCompare(b.issuer);
+      });
+
+      const spot = latestBench.get(inst.ticker) ?? null;
+      const wallStPriceUsd = spot ? round(spot.close, 2) : null;
+      const wallStTs = spot?.ts ?? null;
+
+      const issuers = ordered.map((p) => {
+        const live = liveQuotes?.[p.pool_address];
+        const snap = latestSnaps.get(p.pool_address);
+        const jup = latestJup.get(p.pool_address);
+        const px = live?.priceUsd ?? snap?.price_usd ?? null;
+        const basisBps =
+          px !== null && wallStPriceUsd && wallStPriceUsd > 0
+            ? round(computeDriftBps(px, wallStPriceUsd), 2)
+            : null;
+        return {
+          issuer: p.issuer,
+          tokenSymbol: p.token_symbol,
+          poolAddress: p.pool_address,
+          dexId: p.dex_id,
+          priceUsd: px !== null ? round(px, 4) : null,
+          basisBps,
+          reserveUsd: snap?.reserve_usd ? Math.round(snap.reserve_usd) : null,
+          roundTrip10kBps: jup ? round(jup.roundTrip10kBps, 1) : null,
+        };
+      });
+
+      const pxVals = issuers.map((i) => i.priceUsd).filter((p): p is number => p !== null && p > 0);
+      const refForDisp = wallStPriceUsd ?? pxVals[0] ?? 0;
+      const liveDispersionBps =
+        pxVals.length >= 2 && refForDisp > 0
+          ? round(computeDispersionBps(pxVals, refForDisp) ?? 0, 2)
+          : null;
+
+      rows.push({
+        ticker: inst.ticker,
+        name: inst.name,
+        exchange: inst.exchange,
+        category: inst.category as InstrumentCategory,
+        wallStPriceUsd,
+        wallStTs,
+        issuers,
+        primaryBasisBps: issuers[0]?.basisBps ?? null,
+        liveDispersionBps,
+        isDualIssuer: issuers.length >= 2,
+      });
+    }
+
+    return {
+      asOfTs: nowTs,
+      regime: clock.regime,
+      isRegularHours: clock.regime === 'REGULAR_HOURS',
+      rows,
+    };
   }
 }

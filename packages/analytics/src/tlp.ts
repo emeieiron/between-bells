@@ -245,15 +245,19 @@ export function decomposeOpeningSettlement(params: {
 
 /**
  * 6. Post-Open Convergence Time (minutes):
- * Time elapsed after NYSE 09:30 ET open until the Solana pool trades within ±toleranceBps of S_o.
+ * Time elapsed after NYSE 09:30 ET open until the Solana pool CLOSES within ±toleranceBps
+ * of live intraday NYSE spot S(t) (when provided) or officialOpenUsd.
+ * Uses candle close (not intrabar wicks) so a single brief wick touch on a dislocated open
+ * bar never reports a false 0 min convergence.
  */
 export function computeConvergenceMinutes(params: {
   candles: OhlcvCandle[];
   officialOpenUsd: number;
   openTs: number;
   toleranceBps?: number;
+  spotCandles?: Array<{ ts: number; close: number }>;
 }): number | null {
-  const { candles, officialOpenUsd, openTs, toleranceBps = 25 } = params;
+  const { candles, officialOpenUsd, openTs, toleranceBps = 25, spotCandles } = params;
   if (!Number.isFinite(officialOpenUsd) || officialOpenUsd <= 0) return null;
 
   const postOpen = filterMeaningfulCandles(
@@ -262,12 +266,36 @@ export function computeConvergenceMinutes(params: {
 
   if (postOpen.length === 0) return null;
 
+  const spotByTs = new Map<number, number>();
+  if (spotCandles) {
+    for (const s of spotCandles) {
+      if (Number.isFinite(s.close) && s.close > 0) {
+        spotByTs.set(s.ts, s.close);
+      }
+    }
+  }
+  const sortedSpotTs = [...spotByTs.keys()].sort((a, b) => a - b);
+
+  const getTargetAt = (ts: number): number => {
+    if (sortedSpotTs.length === 0) return officialOpenUsd;
+    const exact = spotByTs.get(ts);
+    if (exact !== undefined) return exact;
+    // Latest spot bar <= ts within 15 minutes
+    let best: number | null = null;
+    for (let i = sortedSpotTs.length - 1; i >= 0; i--) {
+      const st = sortedSpotTs[i];
+      if (st <= ts) {
+        if (ts - st <= 900) best = spotByTs.get(st) ?? null;
+        break;
+      }
+    }
+    return best ?? officialOpenUsd;
+  };
+
   for (const candle of postOpen) {
-    // Check if candle close OR intrabar range crossed within tolerance of officialOpenUsd
-    const lo = Math.min(candle.low, candle.close);
-    const hi = Math.max(candle.high, candle.close);
-    const tolUsd = (toleranceBps / 10_000) * officialOpenUsd;
-    if (officialOpenUsd >= lo - tolUsd && officialOpenUsd <= hi + tolUsd) {
+    const target = getTargetAt(candle.ts);
+    const diffBps = Math.abs(((candle.close - target) / target) * 10_000);
+    if (diffBps <= toleranceBps) {
       return Math.max(0, Math.round((candle.ts - openTs) / 60));
     }
   }
@@ -298,14 +326,19 @@ export function computeFragilityRatio(
 }
 
 /**
- * Trade size Q (USD) that produces ~1.00% average execution slippage on a standardized 50/50 constant-product pool.
+ * Trade size Q (USD) that produces 1.00% average execution price slippage on a standardized
+ * 50/50 constant-product pool: buying with Q USDC on reserve Y = 0.5*R gives P_exec / P_0 = 1 + Q/Y,
+ * so Q / (0.5 * R) = 0.01 => Q = 0.005 * R.
  */
 export function computeCostToMove1PctUsd(reserveUsd: number | null): number | null {
   if (reserveUsd === null || !Number.isFinite(reserveUsd) || reserveUsd <= 0) return null;
-  // Solving Q / (0.5 * R + Q) = 0.01 => Q = (0.01 / 0.99) * 0.5 * R ≈ 0.00505 * R
-  return round((0.01 / 0.99) * 0.5 * reserveUsd, 0);
+  return round(0.005 * reserveUsd, 0);
 }
 
+/**
+ * Average execution price slippage (bps) + pool fee for buying with tradeSizeUsd on a full-range
+ * 50/50 constant-product pool: ((P_exec - P_0) / P_0) = Q / (0.5 * R).
+ */
 export function estimateConstantProductSlippageBps(
   tradeSizeUsd: number,
   reserveUsd: number,
@@ -314,7 +347,7 @@ export function estimateConstantProductSlippageBps(
   if (!Number.isFinite(tradeSizeUsd) || tradeSizeUsd <= 0) return poolFeeBps;
   if (!Number.isFinite(reserveUsd) || reserveUsd <= 0) return 10_000;
   const halfReserve = 0.5 * reserveUsd;
-  const priceImpactBps = (tradeSizeUsd / (halfReserve + tradeSizeUsd)) * 10_000;
+  const priceImpactBps = (tradeSizeUsd / halfReserve) * 10_000;
   return round(priceImpactBps + poolFeeBps, 2);
 }
 
@@ -365,7 +398,8 @@ export function computeEmpiricalImpactBpsPer10k(
     const curr = sorted[i];
     if (curr.volumeUsd < minTradeUsd) continue;
     const dt = curr.ts - prev.ts;
-    if (dt < 0 || dt > maxGapSec) continue;
+    // Skip same-second bundles (dt === 0) whose intra-block ordering from DESC DB queries is ambiguous
+    if (dt <= 0 || dt > maxGapSec) continue;
 
     const retBps = ((curr.priceUsd - prev.priceUsd) / prev.priceUsd) * 10_000;
     if (!Number.isFinite(retBps) || Math.abs(retBps) > maxReturnBps) continue;
@@ -379,7 +413,7 @@ export function computeEmpiricalImpactBpsPer10k(
 
   if (pairCount < minPairs || sumX2 <= 0) return null;
   const lambda = sumXY / sumX2;
-  if (!Number.isFinite(lambda) || lambda <= 0 || lambda > 500) return null;
+  if (!Number.isFinite(lambda) || lambda <= 0 || lambda > 5_000) return null;
   return round(lambda, 2);
 }
 
@@ -425,6 +459,7 @@ export function computeDarkWindowPeak(
   darkEndTs: number,
   minVolumeUsd = MIN_CANDLE_VOLUME_USD
 ): { priceUsd: number; driftBps: number; ts: number } | null {
+  if (darkEndTs <= darkStartTs) return null;
   const inDark = filterMeaningfulCandles(
     candles.filter((c) => c.ts >= darkStartTs && c.ts < darkEndTs),
     minVolumeUsd
@@ -509,13 +544,29 @@ export function overlayLiveQuotesOnStripRow(
 }
 
 /**
- * Detects an issuer-specific basis depeg on a settled dual-issuer row:
- * primary issuer (e.g. xStocks AMZNx) deviated >= 200 bps from official open while a second
- * Solana issuer (e.g. Backpack AMZN) tracked official open within <= 100 bps (and >= 200 bps
- * closer than primary). Used so editorial headlines distinguish single-issuer depegs from
- * broad Solana off-hours overshoots without censoring the underlying data.
+ * Symmetric single-issuer depeg detector on a settled dual-issuer row:
+ * returns true if ANY issuer deviated >= 200 bps from officialOpenUsd while ANOTHER issuer
+ * on the same ticker tracked officialOpenUsd within <= 100 bps (and >= 200 bps closer).
  */
 export function isIssuerSpecificDepeg(row: StripRow): boolean {
+  if (!row.isDualIssuer || row.officialOpenUsd === null || row.officialOpenUsd <= 0) return false;
+  const gaps: number[] = [];
+  for (const iss of row.issuers) {
+    const px = iss.preOpenPriceUsd;
+    if (px === null || px === undefined || px <= 0) continue;
+    gaps.push(Math.abs(((px - row.officialOpenUsd) / row.officialOpenUsd) * 10_000));
+  }
+  if (gaps.length < 2) return false;
+  const minGap = Math.min(...gaps);
+  const maxGap = Math.max(...gaps);
+  return maxGap >= 200 && minGap <= 100 && maxGap - minGap >= 200;
+}
+
+/**
+ * Checks specifically whether the primary issuer (issuers[0]) is the depegged outlier
+ * while a secondary issuer tracked officialOpenUsd closely.
+ */
+export function isPrimaryIssuerDepeg(row: StripRow): boolean {
   if (!row.isDualIssuer || row.officialOpenUsd === null || row.officialOpenUsd <= 0) return false;
   const primaryPx = row.issuers[0]?.preOpenPriceUsd;
   if (primaryPx === null || primaryPx === undefined || primaryPx <= 0) return false;

@@ -7,9 +7,11 @@
     <script>
       try {
         var stored = localStorage.getItem('color-scheme');
-        document.querySelector('meta[name="color-scheme"]').content = stored || 'light';
+        var sys = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.querySelector('meta[name="color-scheme"]').content = stored || sys;
       } catch (e) {}
     </script>
+    <link rel="alternate" type="application/rss+xml" title="Between Bells Dispatches" href="/rss.xml" />
     <title>Between Bells — Solana Tokenized Equities Off-Hours Monitor</title>
     <meta
       name="description"

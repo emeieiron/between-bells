@@ -1,10 +1,12 @@
 import type {
   DossierResponse,
+  IntradayBasisResponse,
   SessionSummary,
   SseEvent,
   StatusResponse,
   StripRow,
   TermStructureBucket,
+  TickerHistoryResponse,
 } from '@between-bells/shared';
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -19,6 +21,9 @@ export const api = {
   getStatus: () => fetchJson<StatusResponse>('/api/v1/status'),
   getSessions: () => fetchJson<{ sessions: SessionSummary[] }>('/api/v1/sessions'),
   getTermStructure: () => fetchJson<{ buckets: TermStructureBucket[] }>('/api/v1/term-structure'),
+  getIntradayBasis: () => fetchJson<IntradayBasisResponse>('/api/v1/intraday'),
+  getTickerHistory: (ticker: string) =>
+    fetchJson<TickerHistoryResponse>(`/api/v1/tickers/${encodeURIComponent(ticker)}/history`),
   getSessionStrip: (sessionId: string) =>
     fetchJson<{ session: SessionSummary; rows: StripRow[] }>(
       `/api/v1/sessions/${encodeURIComponent(sessionId)}/strip`

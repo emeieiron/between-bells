@@ -17,8 +17,8 @@
   --rule: light-dark(#DDD8CE, #252B35);
   --rule-strong: light-dark(#1A1917, #ECEAE4);
   --ink: light-dark(#141413, #ECEAE4);
-  --ink-muted: light-dark(#5E5B55, #8D95A3);
-  --ink-faint: light-dark(#8A857B, #646D7C);
+  --ink-muted: light-dark(#5E5B55, #9AA3B2);
+  --ink-faint: light-dark(#6A665E, #8C96A6);
 
   /* Issuer & Semantic Accents */
   --xstocks: light-dark(#C83E2B, #F06449);
@@ -36,6 +36,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rule-strong);
+  outline-offset: 2px;
 }
 
 html,

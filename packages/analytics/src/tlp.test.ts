@@ -99,31 +99,49 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     expect(bEndWknd).toBeGreaterThan(bEndOvn);
   });
 
-  it('measures post-open convergence minutes accurately', () => {
+  it('measures post-open convergence minutes accurately (rejecting single-wick false 0 min)', () => {
     const openTs = 1_700_000_000;
+    // Bar 0 wicks down to 100.0 (touching open) but closes at 101.6 (+160 bps away!) -> MUST NOT return 0 min!
     const candles = [
-      { poolAddress: 'p', timeframe: '5m' as const, ts: openTs, open: 102, high: 102.2, low: 101.5, close: 101.6, volumeUsd: 1000 },
+      { poolAddress: 'p', timeframe: '5m' as const, ts: openTs, open: 102, high: 102.2, low: 100.0, close: 101.6, volumeUsd: 1000 },
       { poolAddress: 'p', timeframe: '5m' as const, ts: openTs + 300, open: 101.6, high: 101.6, low: 100.8, close: 100.9, volumeUsd: 1000 },
       { poolAddress: 'p', timeframe: '5m' as const, ts: openTs + 900, open: 100.9, high: 100.9, low: 100.1, close: 100.2, volumeUsd: 1000 },
     ];
     expect(computeConvergenceMinutes({ candles, officialOpenUsd: 100, openTs, toleranceBps: 25 })).toBe(15);
+
+    // Intraday spot override: if NYSE spot moved up to 101.5 at openTs + 300, close=100.9 is NOT converged,
+    // whereas if NYSE spot is 100.8 at openTs + 300, close=100.9 IS converged at 5 min!
+    expect(
+      computeConvergenceMinutes({
+        candles,
+        officialOpenUsd: 100,
+        openTs,
+        toleranceBps: 25,
+        spotCandles: [
+          { ts: openTs, close: 100.0 },
+          { ts: openTs + 300, close: 100.8 },
+        ],
+      })
+    ).toBe(5);
   });
 
-  it('computes reserve fragility, standardized AMM impact, and signed Kyle lambda', () => {
+  it('computes reserve fragility, exact constant-product impact, and signed Kyle lambda', () => {
     expect(computeFragilityRatio(2_000_000, 800_000)).toBe(2.5);
     expect(computeFragilityRatio(null, 800_000)).toBeNull();
-    expect(computeCostToMove1PctUsd(1_000_000)).toBe(5051);
-    expect(estimateConstantProductSlippageBps(5050.5, 1_000_000, 25)).toBeCloseTo(125, 0);
+    // Exact 50/50 constant-product average execution price slippage: Q / (0.5 * R) = 0.01 => Q = 0.005 * R
+    expect(computeCostToMove1PctUsd(1_000_000)).toBe(5000);
+    expect(estimateConstantProductSlippageBps(5000, 1_000_000, 25)).toBeCloseTo(125, 0);
 
-    // Known signed Kyle's lambda = 10 bps per $10k across >= 6 meaningful swaps
+    // Known signed Kyle's lambda = 10 bps per $10k across >= 6 meaningful swaps (even with same-second ties present!)
     const prints = [
+      { ts: 1180, side: 'buy' as const, priceUsd: 100.2, volumeUsd: 10000 },
+      { ts: 1150, side: 'sell' as const, priceUsd: 100.1, volumeUsd: 5000 },
+      { ts: 1120, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 },
+      { ts: 1120, side: 'sell' as const, priceUsd: 100.15, volumeUsd: 8000 }, // dt=0 tie ignored safely
+      { ts: 1090, side: 'sell' as const, priceUsd: 100.05, volumeUsd: 10000 },
+      { ts: 1060, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 },
+      { ts: 1030, side: 'buy' as const, priceUsd: 100.05, volumeUsd: 5000 },
       { ts: 1000, side: 'buy' as const, priceUsd: 100.0, volumeUsd: 2000 },
-      { ts: 1030, side: 'buy' as const, priceUsd: 100.05, volumeUsd: 5000 }, // +5 bps on +$5k buy
-      { ts: 1060, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 }, // +10 bps on +$10k buy
-      { ts: 1090, side: 'sell' as const, priceUsd: 100.05, volumeUsd: 10000 }, // -10 bps on -$10k sell
-      { ts: 1120, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 }, // +10 bps on +$10k buy
-      { ts: 1150, side: 'sell' as const, priceUsd: 100.1, volumeUsd: 5000 }, // -5 bps on -$5k sell
-      { ts: 1180, side: 'buy' as const, priceUsd: 100.2, volumeUsd: 10000 }, // +10 bps on +$10k buy
     ];
     const imp = computeEmpiricalImpactBpsPer10k(prints);
     expect(imp).not.toBeNull();
@@ -307,9 +325,11 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     expect(peak).not.toBeNull();
     expect(peak!.priceUsd).toBe(630.2); // Real $850 trade (+19.7 bps), NOT the $0.0175 dust spike at $605.18 (-378 bps)
     expect(Math.abs(peak!.driftBps)).toBeLessThan(30);
+    // Zero-width dark window (weeknight overnight when CME futures remain open) returns null
+    expect(computeDarkWindowPeak(candles, 628.96, darkStart, darkStart)).toBeNull();
   });
 
-  it('distinguishes mid-week holiday trading-day equiv and single-issuer AMZNx depegs', () => {
+  it('distinguishes mid-week holiday trading-day equiv and symmetric single-issuer depegs', () => {
     expect(getClosureTradingDayEquiv('overnight', 17.5)).toBeLessThan(
       getClosureTradingDayEquiv('holiday', 41.5)
     );
@@ -326,6 +346,17 @@ describe('Between Bells Analytics Engine (TLP)', () => {
       ],
     } as unknown as StripRow;
     expect(isIssuerSpecificDepeg(amznDepegRow)).toBe(true);
+
+    // Symmetric: secondary issuer depeg also detected
+    const secondaryDepegRow = {
+      isDualIssuer: true,
+      officialOpenUsd: 256.69,
+      issuers: [
+        { preOpenPriceUsd: 255.76 },
+        { preOpenPriceUsd: 241.28 },
+      ],
+    } as unknown as StripRow;
+    expect(isIssuerSpecificDepeg(secondaryDepegRow)).toBe(true);
 
     const broadOvershootRow = {
       isDualIssuer: true,

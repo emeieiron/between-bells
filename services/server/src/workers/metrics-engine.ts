@@ -339,7 +339,11 @@ export class MetricsEngine {
     const marketWideRows = rows.filter((r) => !isIssuerSpecificDepeg(r));
 
     const sortedByTlp = [...marketWideRows]
-      .filter((r) => r.realizedTlpBps !== null)
+      .filter(
+        (r) =>
+          r.realizedTlpBps !== null &&
+          (r.verdict === 'PARTIAL_OVERSHOOT' || r.verdict === 'MIRAGE_REVERSAL')
+      )
       .sort((a, b) => (b.realizedTlpBps ?? 0) - (a.realizedTlpBps ?? 0));
     const biggestOvershoot = sortedByTlp[0];
 

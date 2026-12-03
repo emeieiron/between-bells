@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { InstrumentCategory, SessionSummary, StripRow } from '@between-bells/shared';
 import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
 import { DriftGauge } from './DriftGauge';
@@ -23,6 +23,15 @@ export function DisconnectStrip({
   const [sortBy, setSortBy] = useState<SortMode>(
     session.status === 'settled' ? 'realizedTlp' : 'absDrift'
   );
+
+  // Reset stale sort mode when switching between settled and live sessions
+  useEffect(() => {
+    setSortBy((prev) => {
+      if (session.status !== 'settled' && prev === 'realizedTlp') return 'absDrift';
+      if (session.status === 'settled' && prev === 'absDrift') return 'realizedTlp';
+      return prev;
+    });
+  }, [session.status]);
 
   const filteredRows = useMemo(() => {
     const sub = rows.filter((r) => {
@@ -181,7 +190,9 @@ export function DisconnectStrip({
           >
             <option value="absDrift">Absolute Drift</option>
             <option value="dispersion">Cross-Issuer Split</option>
-            <option value="realizedTlp">Realized TLP (Overshoot)</option>
+            {session.status === 'settled' && (
+              <option value="realizedTlp">Realized TLP (Overshoot)</option>
+            )}
             <option value="volume">Off-Hours Volume</option>
             <option value="fragility">Most Fragile (1% Depth)</option>
           </select>
@@ -219,52 +230,76 @@ export function DisconnectStrip({
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row) => {
-              const vm = verdictMeta(row.verdict);
-              const badgeColor =
-                vm.tone === 'positive'
-                  ? 'var(--positive)'
-                  : vm.tone === 'negative'
-                    ? 'var(--negative)'
-                    : vm.tone === 'amber'
-                      ? 'var(--amber)'
-                      : vm.tone === 'live'
-                        ? 'var(--xstocks)'
-                        : 'var(--ink-muted)';
-
-              const primaryDrift = row.primaryDriftBps ?? 0;
-              const driftColor =
-                Math.abs(primaryDrift) < 15
-                  ? 'var(--ink-muted)'
-                  : primaryDrift > 0
+            {filteredRows.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="py-10 text-center font-mono-tabular text-xs" style={{ color: 'var(--ink-muted)' }}>
+                  No tickers match this category filter.
+                </td>
+              </tr>
+            ) : (
+              filteredRows.map((row) => {
+                const vm = verdictMeta(row.verdict);
+                const badgeColor =
+                  vm.tone === 'positive'
                     ? 'var(--positive)'
-                    : 'var(--negative)';
+                    : vm.tone === 'negative'
+                      ? 'var(--negative)'
+                      : vm.tone === 'amber'
+                        ? 'var(--amber)'
+                        : vm.tone === 'live'
+                          ? 'var(--xstocks)'
+                          : 'var(--ink-muted)';
 
-              return (
-                <tr
-                  key={row.ticker}
-                  onClick={() => onSelectTicker(row.ticker)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
+                const primaryDrift = row.primaryDriftBps ?? 0;
+                const driftColor =
+                  Math.abs(primaryDrift) < 15
+                    ? 'var(--ink-muted)'
+                    : primaryDrift > 0
+                      ? 'var(--positive)'
+                      : 'var(--negative)';
+                const dossierHref = `/session/${encodeURIComponent(session.sessionId)}/${encodeURIComponent(row.ticker)}`;
+                const primaryJup = row.issuers[0]?.jupiterDepth;
+
+                return (
+                  <tr
+                    key={row.ticker}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('a')) return;
                       onSelectTicker(row.ticker);
-                    }
-                  }}
-                  tabIndex={0}
-                >
-                  <th scope="row" className="text-left font-normal">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono-tabular text-sm font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
-                        {row.ticker}
-                      </span>
-                      <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--ink-faint)' }}>
-                        {row.category}
-                      </span>
-                    </div>
-                    <div className="text-[11px] truncate max-w-[165px]" style={{ color: 'var(--ink-muted)' }}>
-                      {row.name}
-                    </div>
-                  </th>
+                    }}
+                  >
+                    <th scope="row" className="text-left font-normal">
+                      <a
+                        href={dossierHref}
+                        onClick={(e) => {
+                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                            e.preventDefault();
+                            onSelectTicker(row.ticker);
+                          }
+                        }}
+                        className="block no-underline"
+                      >
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-mono-tabular text-sm font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
+                            {row.ticker}
+                          </span>
+                          <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--ink-faint)' }}>
+                            {row.category}
+                          </span>
+                          {row.isIssuerDepeg && (
+                            <span
+                              className="border px-1 text-[9px] font-mono-tabular uppercase"
+                              style={{ borderColor: 'var(--negative)', color: 'var(--negative)' }}
+                            >
+                              DEPEG
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] truncate max-w-[165px]" style={{ color: 'var(--ink-muted)' }}>
+                          {row.name}
+                        </div>
+                      </a>
+                    </th>
 
                   <td data-label={session.status === 'settled' ? 'Close → Open' : 'Close → Live'} className="font-mono-tabular text-xs whitespace-nowrap">
                     <div style={{ color: 'var(--ink-muted)' }}>{formatUsd(row.refCloseUsd)}</div>
@@ -348,14 +383,16 @@ export function DisconnectStrip({
 
                   <td data-label="1% Depth Floor" className="font-mono-tabular text-right whitespace-nowrap">
                     <div className="text-xs font-medium" style={{ color: 'var(--ink)' }}>
-                      {formatUsd(row.costToMove1PctUsd, true)}
+                      {primaryJup ? `${primaryJup.roundTrip10kBps.toFixed(0)} bps RT` : formatUsd(row.costToMove1PctUsd, true)}
                     </div>
                     <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
-                      {row.fragilityRatio !== null
-                        ? `${row.fragilityRatio.toFixed(1)}× vs wkday`
-                        : row.empiricalImpactBpsPer10k !== null
-                          ? `${row.empiricalImpactBpsPer10k.toFixed(1)} bps/$10k`
-                          : `Res ${formatUsd(row.issuers[0]?.reserveUsd, true)}`}
+                      {primaryJup
+                        ? `Jup $10K · Flr ${formatUsd(row.costToMove1PctUsd, true)}`
+                        : row.fragilityRatio !== null
+                          ? `${row.fragilityRatio.toFixed(1)}× vs wkday`
+                          : row.empiricalImpactBpsPer10k !== null
+                            ? `${row.empiricalImpactBpsPer10k.toFixed(1)} bps/$10k`
+                            : `Res ${formatUsd(row.issuers[0]?.reserveUsd, true)}`}
                     </div>
                   </td>
 
@@ -377,7 +414,7 @@ export function DisconnectStrip({
                   </td>
                 </tr>
               );
-            })}
+            }))}
           </tbody>
         </table>
       </div>
