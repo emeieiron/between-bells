@@ -147,7 +147,7 @@ export function TickerScorecard({
                 return (
                   <tr
                     key={pt.sessionId}
-                    className="border-b"
+                    className="border-b last:border-b-0"
                     style={{
                       borderColor: 'var(--rule)',
                       backgroundColor: active ? 'var(--surface-subtle)' : undefined,

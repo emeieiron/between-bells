@@ -44,72 +44,119 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
         }}
       >
         <table className="strip-table">
+          <caption className="sr-only">
+            Live Wall Street spot prices versus Solana tokenized equity DEX marks, primary basis, cross-issuer split, Jupiter $10K executable round-trip costs, and pool liquidity
+          </caption>
+          <colgroup>
+            <col style={{ width: '24%' }} />
+            <col style={{ width: '13%' }} />
+            <col style={{ width: '19%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '10%' }} />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col" className="micro-label">Ticker</th>
+              <th scope="col" className="micro-label text-left">Ticker</th>
               <th scope="col" className="micro-label text-right">Wall St Spot</th>
               <th scope="col" className="micro-label text-right">Solana Marks</th>
               <th scope="col" className="micro-label text-right">Primary Basis</th>
               <th scope="col" className="micro-label text-right">Issuer Split</th>
               <th scope="col" className="micro-label text-right">Jupiter $10K RT</th>
+              <th scope="col" className="micro-label text-right">Pool TVL</th>
             </tr>
           </thead>
           <tbody>
             {sorted.map((row) => {
-              const basis = row.primaryBasisBps ?? 0;
+              const basis = row.primaryBasisBps;
               const basisColor =
-                Math.abs(basis) < 15
-                  ? 'var(--ink-muted)'
-                  : Math.abs(basis) >= 75
-                    ? 'var(--negative)'
-                    : 'var(--amber)';
+                basis === null
+                  ? 'var(--ink-faint)'
+                  : Math.abs(basis) < 15
+                    ? 'var(--ink-muted)'
+                    : Math.abs(basis) >= 75
+                      ? 'var(--negative)'
+                      : 'var(--amber)';
               const primaryRt = row.issuers[0]?.roundTrip10kBps ?? null;
+              const primaryTvl = row.issuers[0]?.reserveUsd ?? null;
               return (
-                <tr key={row.ticker}>
+                <tr
+                  key={row.ticker}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    onSelectTicker(row.ticker);
+                  }}
+                >
                   <th scope="row" className="text-left font-normal">
                     <button
                       type="button"
                       onClick={() => onSelectTicker(row.ticker)}
-                      className="text-left bg-transparent border-0 p-0 cursor-pointer"
+                      className="block w-full text-left bg-transparent border-0 p-0 cursor-pointer"
                     >
                       <div className="flex items-baseline gap-2">
-                        <span className="font-mono-tabular text-sm font-bold" style={{ color: 'var(--ink)' }}>
+                        <span className="font-mono-tabular text-sm font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
                           {row.ticker}
                         </span>
-                        <span className="text-[10px] uppercase" style={{ color: 'var(--ink-faint)' }}>
+                        <span className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--ink-faint)' }}>
                           {row.category}
                         </span>
                       </div>
-                      <div className="text-[11px] truncate max-w-[165px]" style={{ color: 'var(--ink-muted)' }}>
+                      <div className="text-[11px] truncate max-w-[190px]" style={{ color: 'var(--ink-muted)' }}>
                         {row.name}
                       </div>
                     </button>
                   </th>
-                  <td data-label="Wall St Spot" className="font-mono-tabular text-right text-xs font-semibold">
-                    {formatUsd(row.wallStPriceUsd)}
+                  <td data-label="Wall St Spot" className="font-mono-tabular text-right text-xs font-semibold whitespace-nowrap">
+                    {row.wallStPriceUsd !== null ? (
+                      formatUsd(row.wallStPriceUsd)
+                    ) : (
+                      <span style={{ color: 'var(--ink-faint)' }}>—</span>
+                    )}
                   </td>
-                  <td data-label="Solana Marks" className="font-mono-tabular text-right text-xs">
+                  <td data-label="Solana Marks" className="font-mono-tabular text-right text-xs whitespace-nowrap">
                     <div className="flex flex-col items-end gap-0.5">
                       {row.issuers.map((iss) => {
                         const meta = getIssuerMeta(iss.issuer);
                         const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
                         return (
-                          <span key={iss.poolAddress}>
-                            <span style={{ color, fontWeight: 600 }}>{iss.tokenSymbol}</span>{' '}
-                            {formatUsd(iss.priceUsd)}
-                          </span>
+                          <div key={iss.poolAddress} className="inline-flex items-baseline justify-end gap-2">
+                            <span style={{ color, fontWeight: 600 }}>{iss.tokenSymbol}</span>
+                            <span>{formatUsd(iss.priceUsd)}</span>
+                          </div>
                         );
                       })}
                     </div>
                   </td>
-                  <td data-label="Primary Basis" className="font-mono-tabular text-right text-xs font-semibold" style={{ color: basisColor }}>
-                    {formatBps(row.primaryBasisBps)}
+                  <td
+                    data-label="Primary Basis"
+                    className="font-mono-tabular text-right text-xs font-semibold whitespace-nowrap"
+                    style={{ color: basisColor }}
+                  >
+                    {basis !== null ? formatBps(basis) : '—'}
                   </td>
-                  <td data-label="Issuer Split" className="font-mono-tabular text-right text-xs">
-                    {row.isDualIssuer ? formatBps(row.liveDispersionBps, false) : <span style={{ color: 'var(--ink-faint)' }}>Single</span>}
+                  <td data-label="Issuer Split" className="font-mono-tabular text-right text-xs whitespace-nowrap">
+                    {row.isDualIssuer ? (
+                      formatBps(row.liveDispersionBps, false)
+                    ) : (
+                      <span style={{ color: 'var(--ink-faint)' }}>Single</span>
+                    )}
                   </td>
-                  <td data-label="Jupiter $10K RT" className="font-mono-tabular text-right text-xs">
-                    {primaryRt !== null ? `${primaryRt.toFixed(1)} bps` : formatUsd(row.issuers[0]?.reserveUsd, true)}
+                  <td data-label="Jupiter $10K RT" className="font-mono-tabular text-right text-xs whitespace-nowrap">
+                    {primaryRt !== null ? (
+                      <span className="font-semibold" style={{ color: 'var(--ink)' }}>
+                        {primaryRt.toFixed(1)} bps
+                      </span>
+                    ) : (
+                      <span style={{ color: 'var(--ink-faint)' }}>—</span>
+                    )}
+                  </td>
+                  <td
+                    data-label="Pool TVL"
+                    className="font-mono-tabular text-right text-xs whitespace-nowrap"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
+                    {formatUsd(primaryTvl, true)}
                   </td>
                 </tr>
               );

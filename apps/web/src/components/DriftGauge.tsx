@@ -60,10 +60,10 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
       : 0;
 
   return (
-    <div className="flex flex-col items-stretch">
+    <div className="mx-auto flex w-full max-w-[290px] flex-col items-stretch">
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full max-w-[290px] h-9 overflow-visible"
+        className="h-9 w-full overflow-visible"
         role="img"
         aria-label={`${row.ticker} drift gauge vs prior close`}
       >

@@ -155,7 +155,7 @@ export function PrintTape({
                 return (
                   <tr
                     key={`${p.txHash}-${p.poolAddress}-${p.ts}`}
-                    className={`border-b ${isFresh ? 'print-flash' : ''}`}
+                    className={`border-b last:border-b-0 ${isFresh ? 'print-flash' : ''}`}
                     style={{
                       borderColor: 'var(--rule)',
                       backgroundColor: isWhale ? 'var(--surface-subtle)' : undefined,

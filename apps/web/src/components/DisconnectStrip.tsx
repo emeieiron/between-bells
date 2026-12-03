@@ -217,14 +217,14 @@ export function DisconnectStrip({
           </caption>
           <thead>
             <tr>
-              <th scope="col" className="micro-label">Ticker</th>
-              <th scope="col" className="micro-label">Close → {session.status === 'settled' ? 'Open' : 'Live'}</th>
-              <th scope="col" className="micro-label">Drift Gauge vs. Close (bps)</th>
+              <th scope="col" className="micro-label text-left">Ticker</th>
+              <th scope="col" className="micro-label text-right">Close → {session.status === 'settled' ? 'Open' : 'Live'}</th>
+              <th scope="col" className="micro-label text-center">Drift Gauge vs. Close (bps)</th>
               <th scope="col" className="micro-label text-right">
                 {session.status === 'settled' ? 'Realized TLP' : 'Primary Drift'}
               </th>
               <th scope="col" className="micro-label text-right">Issuer Split</th>
-              <th scope="col" className="micro-label text-right">1% Depth Floor</th>
+              <th scope="col" className="micro-label text-right">1% Depth / RT</th>
               <th scope="col" className="micro-label text-right">Off-Hours Vol</th>
               <th scope="col" className="micro-label text-right">Verdict</th>
             </tr>
@@ -301,7 +301,7 @@ export function DisconnectStrip({
                       </a>
                     </th>
 
-                  <td data-label={session.status === 'settled' ? 'Close → Open' : 'Close → Live'} className="font-mono-tabular text-xs whitespace-nowrap">
+                  <td data-label={session.status === 'settled' ? 'Close → Open' : 'Close → Live'} className="font-mono-tabular text-right text-xs whitespace-nowrap">
                     <div style={{ color: 'var(--ink-muted)' }}>{formatUsd(row.refCloseUsd)}</div>
                     <div className="font-semibold" style={{ color: 'var(--ink)' }}>
                       {session.status === 'settled' && row.officialOpenUsd !== null
