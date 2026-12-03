@@ -9,6 +9,11 @@ import { LiveTapeDO } from './live-tape-do.js';
 import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
 import { buildRssFeedXml } from './rss.js';
 import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
+import {
+  handleTelegramUpdate,
+  postOpeningSettlementToTelegram,
+  type TgUpdate,
+} from './telegram.js';
 
 export { LiveTapeDO };
 
@@ -16,6 +21,9 @@ type WorkerEnv = Env & {
   COINGECKO_PRO_API_KEY: string;
   ALPACA_API_KEY?: string;
   ALPACA_API_SECRET?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHANNEL_ID?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
 };
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
@@ -316,6 +324,66 @@ app.get('/api/v1/stream', async (c) => {
   const id = c.env.LIVE_TAPE_DO.idFromName('global-live-tape');
   const stub = c.env.LIVE_TAPE_DO.get(id);
   return stub.fetch(c.req.raw);
+});
+
+// ============================================================================
+// Telegram Bot Webhook (Interactive Slash Commands) & Authenticated Broadcast
+// ============================================================================
+app.post('/api/v1/telegram/webhook', async (c) => {
+  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
+  const provided = c.req.header('x-telegram-bot-api-secret-token');
+  if (!expected || !provided || provided !== expected) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  const update = (await c.req.json().catch(() => null)) as TgUpdate | null;
+  if (!update) return c.json({ ok: true });
+
+  c.executionCtx.waitUntil(
+    (async () => {
+      try {
+        const store = new D1Store(c.env.DB);
+        const metrics = new WorkerMetricsService(store);
+        const doStatus = await getDoStatus(c.env);
+        await handleTelegramUpdate(c.env, store, metrics, doStatus.quotes, update);
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            event: 'tg_webhook_error',
+            error: err instanceof Error ? err.message : String(err),
+          })
+        );
+      }
+    })()
+  );
+
+  return c.json({ ok: true });
+});
+
+app.post('/api/v1/telegram/broadcast', async (c) => {
+  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
+  const provided = c.req.header('x-telegram-bot-api-secret-token');
+  if (!expected || !provided || provided !== expected) {
+    return c.json({ error: 'Unauthorized' }, 401);
+  }
+  const body = (await c.req.json().catch(() => ({}))) as { sessionId?: string; force?: boolean };
+  const store = new D1Store(c.env.DB);
+  const metrics = new WorkerMetricsService(store);
+  const sessions = await store.getSessions();
+  const targetId =
+    body.sessionId ??
+    sessions.find((s) => s.status === 'settled' && s.session_type !== 'overnight')?.session_id ??
+    sessions.find((s) => s.status === 'settled')?.session_id;
+  if (!targetId) {
+    return c.json({ ok: false, error: 'No settled session available' }, 404);
+  }
+  const result = await postOpeningSettlementToTelegram(
+    c.env,
+    store,
+    metrics,
+    targetId,
+    Boolean(body.force)
+  );
+  return c.json({ ok: result.sent, sessionId: targetId, error: result.error ?? null }, result.sent ? 200 : 502);
 });
 
 // ============================================================================

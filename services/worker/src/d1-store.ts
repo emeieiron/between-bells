@@ -936,6 +936,18 @@ export class D1Store {
     }
   }
 
+  public async hasEditorialDigest(digestId: string): Promise<boolean> {
+    try {
+      const row = await this.db
+        .prepare(`SELECT 1 AS ok FROM editorial_digests WHERE digest_id = ? LIMIT 1`)
+        .bind(digestId)
+        .first<{ ok: number }>();
+      return row !== null;
+    } catch {
+      return false;
+    }
+  }
+
   public async upsertEditorialDigest(digest: DbEditorialDigest): Promise<void> {
     try {
       await this.db

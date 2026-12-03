@@ -120,6 +120,21 @@ export function MarketClock({
           </span>
 
           <a
+            href="https://t.me/betweenbells"
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono-tabular inline-flex items-center justify-center whitespace-nowrap border px-2 py-1 text-[10.5px] font-medium tracking-wider uppercase no-underline"
+            style={{
+              borderRadius: '2px',
+              borderColor: 'var(--rule)',
+              color: 'var(--ink-muted)',
+            }}
+            title="Join @betweenbells on Telegram for Opening Settlement briefs & live split alerts"
+          >
+            TG
+          </a>
+
+          <a
             href="/rss.xml"
             target="_blank"
             rel="noreferrer"

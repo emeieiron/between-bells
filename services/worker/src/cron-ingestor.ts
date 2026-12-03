@@ -16,6 +16,11 @@ import {
   type DbPoolSnapshot,
 } from './d1-store.js';
 import { WorkerMetricsService } from './metrics-service.js';
+import {
+  checkAndPostMicrostructureAlerts,
+  postOpeningSettlementToTelegram,
+  postSundayPreFuturesToTelegram,
+} from './telegram.js';
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const JUPITER_QUOTE_BASE = 'https://lite-api.jup.ag/swap/v1/quote';
@@ -25,6 +30,8 @@ type CronEnv = Env & {
   COINGECKO_PRO_API_KEY: string;
   ALPACA_API_KEY?: string;
   ALPACA_API_SECRET?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHANNEL_ID?: string;
 };
 
 interface CgMultiPool {
@@ -585,6 +592,11 @@ export async function runCronIngestion(
       // Transition to 'settling' first so post-open 4h convergence keeps updating as OHLCV & spot flow in
       await store.upsertSession(win, 'settling');
       await metrics.recomputeSession(win.sessionId);
+      try {
+        await postOpeningSettlementToTelegram(env, store, metrics, win.sessionId);
+      } catch (err) {
+        console.warn(JSON.stringify({ event: 'tg_settlement_error', error: String(err) }));
+      }
       console.log(
         JSON.stringify({ event: 'session_settling', sessionId: win.sessionId, missingOpen })
       );
@@ -604,14 +616,24 @@ export async function runCronIngestion(
     }
   }
 
-  // 7. Refresh active live session metrics every 10 minutes (GET /strip overlays live DO quotes sub-second) + Sunday 18:00 ET Pre-Futures RSS digest
+  // 7. Refresh active live session metrics every 10 minutes (GET /strip overlays live DO quotes sub-second) + Sunday 18:00 ET Pre-Futures RSS & Telegram digest + anomaly alerts
   if (clock.activeClosure) {
     if (minuteBucket % 10 === 0) {
       await metrics.recomputeSession(clock.activeClosure.sessionId);
+      try {
+        await checkAndPostMicrostructureAlerts(env, store, metrics, clock.activeClosure.sessionId);
+      } catch (err) {
+        console.warn(JSON.stringify({ event: 'tg_alert_error', error: String(err) }));
+      }
     }
     const { darkStartTs, darkEndTs, sessionId } = clock.activeClosure;
     if (darkEndTs > darkStartTs && nowTs >= darkEndTs - 300 && nowTs <= darkEndTs + 900) {
       await metrics.publishSundayPreFuturesDigest(sessionId);
+      try {
+        await postSundayPreFuturesToTelegram(env, store, metrics, sessionId);
+      } catch (err) {
+        console.warn(JSON.stringify({ event: 'tg_prefutures_error', error: String(err) }));
+      }
     }
   }
 

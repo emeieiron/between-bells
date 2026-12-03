@@ -1,0 +1,646 @@
+import { getIssuerMeta, type SessionSummary, type StripRow } from '@between-bells/shared';
+import { isIssuerSpecificDepeg } from '@between-bells/analytics';
+import type { D1Store } from './d1-store.js';
+import type { WorkerMetricsService, LiveQuoteSnapshot } from './metrics-service.js';
+import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
+import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
+
+export interface TelegramEnv {
+  DB: D1Database;
+  COINGECKO_REST_BASE: string;
+  COINGECKO_PRO_API_KEY: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHANNEL_ID?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+}
+
+const PUBLIC_ORIGIN = 'https://between-bells.em-eieiron.workers.dev';
+const PUBLIC_CHANNEL_URL = 'https://t.me/betweenbells';
+
+function escHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function fmtUsd(v: number | null | undefined, compact = false): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (compact) {
+    const abs = Math.abs(v);
+    const sign = v < 0 ? '-' : '';
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}$${Math.round(abs)}`;
+  }
+  return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtBps(v: number | null | undefined, signed = true): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  const sign = signed && v > 0 ? '+' : '';
+  return `${sign}${v.toFixed(1)} bps`;
+}
+
+function normalizeChannelId(raw: string): string {
+  const trimmed = raw.trim();
+  const urlMatch = trimmed.match(/^https?:\/\/t\.me\/([A-Za-z0-9_]+)\/?$/i);
+  if (urlMatch) return `@${urlMatch[1]}`;
+  return trimmed;
+}
+
+type InlineKeyboard = Array<Array<{ text: string; url: string }>>;
+
+async function tgSendMessage(
+  botToken: string,
+  chatId: string | number,
+  htmlText: string,
+  keyboard?: InlineKeyboard
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: htmlText,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+      }),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 180)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function tgSendPhoto(
+  botToken: string,
+  chatId: string | number,
+  pngBytes: Uint8Array,
+  filename: string,
+  htmlCaption: string,
+  keyboard?: InlineKeyboard
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append('caption', htmlCaption.slice(0, 1020));
+    form.append('parse_mode', 'HTML');
+    if (keyboard) {
+      form.append('reply_markup', JSON.stringify({ inline_keyboard: keyboard }));
+    }
+    const blob = new Blob([pngBytes], { type: 'image/png' });
+    form.append('photo', blob, filename);
+
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(9_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 180)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function buildSettlementCaption(summary: SessionSummary, rows: StripRow[]): {
+  caption: string;
+  topTicker: string | null;
+} {
+  const headline = summary.editorialHeadline ?? `${summary.label} Opening Settlement`;
+  const disc = summary.verdictBreakdown.PRICE_DISCOVERY ?? 0;
+  const ovs =
+    (summary.verdictBreakdown.PARTIAL_OVERSHOOT ?? 0) +
+    (summary.verdictBreakdown.MIRAGE_REVERSAL ?? 0);
+  const quiet =
+    (summary.verdictBreakdown.STALE_TAPE ?? 0) + (summary.verdictBreakdown.QUIET_TAPE ?? 0);
+
+  const cleanRows = rows.filter((r) => !(r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)));
+  const topSnap = [...cleanRows]
+    .filter((r) => r.realizedTlpBps !== null)
+    .sort((a, b) => (b.realizedTlpBps ?? 0) - (a.realizedTlpBps ?? 0))[0];
+  const widestSplit = [...rows]
+    .filter((r) => r.peakDispersionBps !== null)
+    .sort((a, b) => (b.peakDispersionBps ?? 0) - (a.peakDispersionBps ?? 0))[0];
+
+  const lines = [
+    `<b>🔔 OPENING SETTLEMENT · ${escHtml(summary.label)}</b>`,
+    `<b>${escHtml(headline)}</b>`,
+    '',
+    `• <b>Off-Hours Volume:</b> <code>${fmtUsd(summary.aggregateVolumeUsd, true)}</code> (${summary.durationHours}h closed rails)`,
+    `• <b>Median Realized TLP:</b> <code>${fmtBps(summary.medianRealizedTlpBps, false)}</code> (mean <code>${fmtBps(summary.meanRealizedTlpBps, false)}</code> ex-depegs)`,
+    `• <b>Verdicts:</b> <code>${disc} Discovery · ${ovs} Overshoot/Mirage · ${quiet} Quiet</code>`,
+  ];
+
+  if (widestSplit && widestSplit.peakDispersionBps !== null) {
+    lines.push(
+      `• <b>Peak Cross-Issuer Split:</b> <code>${escHtml(widestSplit.ticker)} ${Math.round(widestSplit.peakDispersionBps)} bps</code> (xStocks vs. Backpack)`
+    );
+  }
+  if (summary.depegTickers && summary.depegTickers.length > 0) {
+    lines.push(
+      `• <b>Issuer Depeg Flag:</b> <code>${escHtml(summary.depegTickers.join(', '))}</code> excluded from broad TLP median`
+    );
+  }
+  lines.push('', `<i>Between Bells · Solana Tokenized Equities Microstructure</i>`);
+
+  return { caption: lines.join('\n'), topTicker: topSnap?.ticker ?? widestSplit?.ticker ?? null };
+}
+
+/**
+ * Broadcasts the 09:35 ET Opening Settlement PNG card + brief to the configured Telegram channel.
+ * Idempotent per session via editorial_digests (unless force=true for manual preview).
+ */
+export async function postOpeningSettlementToTelegram(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  sessionId: string,
+  force = false
+): Promise<{ sent: boolean; error?: string }> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL_ID) {
+    return { sent: false, error: 'Telegram secrets not configured' };
+  }
+  const digestId = `tg-settlement-${sessionId}`;
+  if (!force && (await store.hasEditorialDigest(digestId))) {
+    return { sent: false };
+  }
+
+  const summary = await metrics.getSessionSummary(sessionId);
+  if (!summary) return { sent: false, error: `Session ${sessionId} not found` };
+  let rows = await store.getSessionStripRows(sessionId);
+  if (rows.length === 0) rows = await metrics.recomputeSession(sessionId);
+
+  const { caption, topTicker } = buildSettlementCaption(summary, rows);
+  const png = await renderSessionOgPng(summary, rows);
+  const sessionUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}`;
+  const keyboard: InlineKeyboard = [
+    [
+      { text: 'Open Full Tape →', url: sessionUrl },
+      ...(topTicker
+        ? [
+            {
+              text: `Inspect ${topTicker} Dossier`,
+              url: `${sessionUrl}/${encodeURIComponent(topTicker)}`,
+            },
+          ]
+        : []),
+    ],
+  ];
+
+  const chatId = normalizeChannelId(env.TELEGRAM_CHANNEL_ID);
+  const res = await tgSendPhoto(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    png,
+    `between-bells-${sessionId}.png`,
+    caption,
+    keyboard
+  );
+
+  if (res.ok) {
+    await store.upsertEditorialDigest({
+      digest_id: digestId,
+      kind: 'opening_settlement',
+      session_id: sessionId,
+      title: `TG Settlement: ${summary.label}`,
+      summary: summary.editorialHeadline ?? summary.label,
+      link_path: `/session/${encodeURIComponent(sessionId)}`,
+      pub_ts: Math.floor(Date.now() / 1000),
+    });
+    return { sent: true };
+  }
+  return { sent: false, error: res.error };
+}
+
+/**
+ * Broadcasts the Sunday 18:00 ET Pre-Futures Brief PNG card into the Telegram channel once per weekend.
+ */
+export async function postSundayPreFuturesToTelegram(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  sessionId: string
+): Promise<{ sent: boolean; error?: string }> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL_ID) return { sent: false };
+  const digestId = `tg-pre-futures-${sessionId}`;
+  if (await store.hasEditorialDigest(digestId)) return { sent: false };
+
+  const summary = await metrics.getSessionSummary(sessionId);
+  if (!summary) return { sent: false };
+  let rows = await store.getSessionStripRows(sessionId);
+  if (rows.length === 0) rows = await metrics.recomputeSession(sessionId);
+  if (rows.length === 0) return { sent: false };
+
+  const topMovers = [...rows]
+    .filter((r) => r.primaryDriftBps !== null)
+    .sort((a, b) => Math.abs(b.primaryDriftBps ?? 0) - Math.abs(a.primaryDriftBps ?? 0))
+    .slice(0, 4);
+
+  const widestSplit = [...rows]
+    .filter((r) => r.peakDispersionBps !== null)
+    .sort((a, b) => (b.peakDispersionBps ?? 0) - (a.peakDispersionBps ?? 0))[0];
+
+  const lines = [
+    `<b>🌑 SUNDAY 18:00 ET PRE-FUTURES BRIEF · ${escHtml(summary.label)}</b>`,
+    `CME equity index futures are opening after True Dark Solana trading.`,
+    '',
+    `• <b>True Dark Volume:</b> <code>${fmtUsd(summary.aggregateVolumeUsd, true)}</code> across ${rows.length} tickers`,
+    ...topMovers.map(
+      (r) =>
+        `• <b>${escHtml(r.ticker)}:</b> <code>${fmtBps(r.primaryDriftBps)}</code> vs. ${summary.closeDate} close`
+    ),
+  ];
+  if (widestSplit && widestSplit.peakDispersionBps !== null) {
+    lines.push(
+      `• <b>Peak Cross-Issuer Split:</b> <code>${escHtml(widestSplit.ticker)} ${Math.round(widestSplit.peakDispersionBps)} bps</code>`
+    );
+  }
+  lines.push('', `<i>Between Bells · Live Weekend Tape</i>`);
+
+  const png = await renderSessionOgPng(summary, rows);
+  const sessionUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}`;
+  const chatId = normalizeChannelId(env.TELEGRAM_CHANNEL_ID);
+  const res = await tgSendPhoto(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    png,
+    `between-bells-prefutures-${sessionId}.png`,
+    lines.join('\n'),
+    [[{ text: 'Watch Live Tape →', url: sessionUrl }]]
+  );
+
+  if (res.ok) {
+    await store.upsertEditorialDigest({
+      digest_id: digestId,
+      kind: 'sunday_pre_futures',
+      session_id: sessionId,
+      title: `TG Pre-Futures: ${summary.label}`,
+      summary: lines[1],
+      link_path: `/session/${encodeURIComponent(sessionId)}`,
+      pub_ts: Math.floor(Date.now() / 1000),
+    });
+    return { sent: true };
+  }
+  return { sent: false, error: res.error };
+}
+
+/**
+ * High-conviction off-hours anomaly alerts (rate-limited to 1 alert per ticker per 4 hours):
+ * - Cross-Issuer Split >= 150 bps between xStocks & Backpack, OR
+ * - Extreme Off-Hours Drift >= 2x expected ±1σ corridor AND |drift| >= 250 bps.
+ */
+export async function checkAndPostMicrostructureAlerts(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  sessionId: string
+): Promise<number> {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHANNEL_ID) return 0;
+
+  const rows = await store.getSessionStripRows(sessionId);
+  if (rows.length === 0) return 0;
+
+  const nowTs = Math.floor(Date.now() / 1000);
+  const cooldownBucket = Math.floor(nowTs / 14_400); // 4-hour bucket per ticker
+  const chatId = normalizeChannelId(env.TELEGRAM_CHANNEL_ID);
+  let sentCount = 0;
+
+  // Pick at most 1 highest-severity alert per cron tick so channel stays crisp
+  const candidates = rows
+    .map((r) => {
+      const split = r.liveDispersionBps ?? 0;
+      const absDrift = Math.abs(r.primaryDriftBps ?? 0);
+      const bandMultiple = r.expectedBandBps > 20 ? absDrift / r.expectedBandBps : 0;
+      const isSplitAlert = r.isDualIssuer && split >= 150;
+      const isOutlierDrift = absDrift >= 250 && bandMultiple >= 2.0;
+      if (!isSplitAlert && !isOutlierDrift) return null;
+      return {
+        row: r,
+        reason: isSplitAlert ? 'split' : 'drift',
+        severity: isSplitAlert ? split * 1.5 : absDrift,
+        bandMultiple,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => b.severity - a.severity);
+
+  const top = candidates[0];
+  if (!top) return 0;
+
+  const alertDigestId = `tg-alert-${sessionId}-${top.row.ticker}-${cooldownBucket}`;
+  if (await store.hasEditorialDigest(alertDigestId)) return 0;
+
+  const dossier = await metrics.buildDossier(sessionId, top.row.ticker);
+  if (!dossier) return 0;
+
+  const png = await renderDossierOgPng(dossier);
+  const issLines = top.row.issuers.map((iss) => {
+    const meta = getIssuerMeta(iss.issuer);
+    return `• <b>${escHtml(iss.tokenSymbol)} (${escHtml(meta.shortLabel)}):</b> <code>${fmtUsd(iss.latestPriceUsd)}</code> (<code>${fmtBps(iss.latestDriftBps)}</code>)`;
+  });
+
+  const title =
+    top.reason === 'split'
+      ? `⚡ CROSS-ISSUER SPLIT ALERT · ${escHtml(top.row.ticker)} (${Math.round(top.row.liveDispersionBps ?? 0)} bps)`
+      : `⚡ OFF-HOURS DISLOCATION · ${escHtml(top.row.ticker)} (${fmtBps(top.row.primaryDriftBps)})`;
+
+  const caption = [
+    `<b>${title}</b>`,
+    `Prior ${escHtml(top.row.exchange)} Close: <code>${fmtUsd(top.row.refCloseUsd)}</code> · ±1σ Band: <code>±${Math.round(top.row.expectedBandBps)} bps</code>`,
+    '',
+    ...issLines,
+    `• <b>Off-Hours Volume:</b> <code>${fmtUsd(top.row.totalVolumeUsd, true)}</code>`,
+    '',
+    `<i>Between Bells Live Microstructure Alert</i>`,
+  ].join('\n');
+
+  const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(top.row.ticker)}`;
+  const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(sessionId)}/tickers/${encodeURIComponent(top.row.ticker)}/notebook`;
+
+  const res = await tgSendPhoto(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    png,
+    `between-bells-alert-${top.row.ticker}.png`,
+    caption,
+    [
+      [
+        { text: `Inspect ${top.row.ticker} Dossier →`, url: dossierUrl },
+        { text: 'Verify Math (.ipynb)', url: nbUrl },
+      ],
+    ]
+  );
+
+  if (res.ok) {
+    sentCount += 1;
+    await store.upsertEditorialDigest({
+      digest_id: alertDigestId,
+      kind: 'opening_settlement',
+      session_id: sessionId,
+      title,
+      summary: caption.slice(0, 220),
+      link_path: `/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(top.row.ticker)}`,
+      pub_ts: nowTs,
+    });
+  }
+  return sentCount;
+}
+
+// ============================================================================
+// Interactive Telegram Bot Webhook Handler (/tape, /check, /split, /intraday, /rwa)
+// ============================================================================
+
+interface TgMessage {
+  chat: { id: number; type: string };
+  text?: string;
+}
+
+export interface TgUpdate {
+  update_id?: number;
+  message?: TgMessage;
+}
+
+export async function handleTelegramUpdate(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  liveQuotes: Record<string, LiveQuoteSnapshot>,
+  update: TgUpdate
+): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  const msg = update.message;
+  if (!msg?.text) return;
+
+  const rawText = msg.text.trim();
+  if (!rawText.startsWith('/')) return;
+
+  const parts = rawText.split(/\s+/);
+  const cmd = parts[0].split('@')[0].toLowerCase();
+  const arg = (parts[1] ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const chatId = msg.chat.id;
+
+  if (cmd === '/start' || cmd === '/help') {
+    const help = [
+      `<b>🔔 Between Bells Bot</b>`,
+      `Empirical market-microstructure monitor measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities (powered by CoinGecko Pro + Jupiter).`,
+      '',
+      `<b>Commands:</b>`,
+      `• <code>/tape</code> — Live off-hours tape summary + PNG chart card`,
+      `• <code>/check NVDA</code> — Ticker chart card, CEX vs. Solana DEX ±2% depth &amp; 24/7 RWA Perp OI`,
+      `• <code>/split</code> — Widest xStocks vs. Backpack cross-issuer spreads &amp; depegs`,
+      `• <code>/intraday</code> — Live Wall St spot vs. Solana DEX RWA basis`,
+      `• <code>/rwa</code> — CoinGecko global tokenized stocks mcap &amp; issuer share`,
+    ].join('\n');
+    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, help, [
+      [
+        { text: 'Open Web Terminal →', url: PUBLIC_ORIGIN },
+        { text: 'Join @betweenbells Channel', url: PUBLIC_CHANNEL_URL },
+      ],
+    ]);
+    return;
+  }
+
+  if (cmd === '/tape') {
+    const sessions = await metrics.getAllSessionSummaries();
+    const target = sessions.find((s) => s.status === 'live') ?? sessions[0];
+    if (!target) {
+      await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, 'No sessions archived yet.');
+      return;
+    }
+    let rows = await store.getSessionStripRows(target.sessionId);
+    if (rows.length === 0) rows = await metrics.recomputeSession(target.sessionId);
+
+    const topMovers = [...rows]
+      .sort((a, b) =>
+        target.status === 'settled'
+          ? (b.realizedTlpBps ?? -1) - (a.realizedTlpBps ?? -1)
+          : Math.abs(b.primaryDriftBps ?? 0) - Math.abs(a.primaryDriftBps ?? 0)
+      )
+      .slice(0, 5);
+
+    const lines = [
+      `<b>📊 ${escHtml(target.label)} (${target.status.toUpperCase()})</b>`,
+      `Volume: <code>${fmtUsd(target.aggregateVolumeUsd, true)}</code> · Peak Split: <code>${fmtBps(target.peakDispersionBps, false)}</code>`,
+      '',
+      ...topMovers.map((r) => {
+        const stat =
+          target.status === 'settled'
+            ? `TLP ${fmtBps(r.realizedTlpBps, false)} (${r.verdict.replace(/_/g, ' ')})`
+            : `Drift ${fmtBps(r.primaryDriftBps)}`;
+        return `• <b>${escHtml(r.ticker)}:</b> <code>${stat}</code>${r.isIssuerDepeg ? ' ⚠️ DEPEG' : ''}`;
+      }),
+    ];
+
+    const png = await renderSessionOgPng(target, rows);
+    await tgSendPhoto(
+      env.TELEGRAM_BOT_TOKEN,
+      chatId,
+      png,
+      `between-bells-${target.sessionId}.png`,
+      lines.join('\n'),
+      [[{ text: 'Open Full Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(target.sessionId)}` }]]
+    );
+    return;
+  }
+
+  if (cmd === '/check' || cmd === '/drift' || cmd === '/cex' || cmd === '/price') {
+    if (!arg) {
+      await tgSendMessage(
+        env.TELEGRAM_BOT_TOKEN,
+        chatId,
+        'Usage: <code>/check NVDA</code> (tracked: NVDA, TSLA, META, AMZN, GOOGL, AAPL, INTC, MSTR, CRCL, COIN, HOOD, SPY, QQQ, GLD)'
+      );
+      return;
+    }
+    const inst = await store.getInstrument(arg);
+    if (!inst) {
+      await tgSendMessage(
+        env.TELEGRAM_BOT_TOKEN,
+        chatId,
+        `Ticker <code>${escHtml(arg)}</code> is not in the tracked universe. Try: <code>NVDA, TSLA, META, AMZN, SPY, HOOD, MSTR, GLD</code>.`
+      );
+      return;
+    }
+    const sessions = await store.getSessions();
+    const targetSession = sessions.find((s) => s.status === 'live') ?? sessions[0];
+    if (!targetSession) return;
+
+    const [dossier, intel] = await Promise.all([
+      metrics.buildDossier(targetSession.session_id, arg),
+      fetchTickerIntelligence(env, store, arg, null).catch(() => null),
+    ]);
+    if (!dossier) {
+      await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, `Dossier unavailable for <code>${escHtml(arg)}</code>.`);
+      return;
+    }
+
+    const r = dossier.stripRow;
+    const lines = [
+      `<b>🔎 ${escHtml(r.ticker)} — ${escHtml(r.name)}</b>`,
+      `Session: <b>${escHtml(dossier.session.label)}</b> · Close: <code>${fmtUsd(r.refCloseUsd)}</code>`,
+      '',
+      ...r.issuers.map((iss) => {
+        const meta = getIssuerMeta(iss.issuer);
+        const rt = iss.jupiterDepth ? ` · Jup $10K ${iss.jupiterDepth.roundTrip10kBps.toFixed(0)} bps` : '';
+        return `• <b>${escHtml(iss.tokenSymbol)} (${escHtml(meta.shortLabel)}):</b> <code>${fmtUsd(iss.latestPriceUsd)}</code> (<code>${fmtBps(iss.latestDriftBps)}</code>)${rt}`;
+      }),
+    ];
+
+    if (intel?.cexVsDex.bestCexMarket) {
+      lines.push(
+        `• <b>Best 24/7 CEX (${escHtml(intel.cexVsDex.bestCexMarket)}):</b> <code>${fmtUsd(intel.cexVsDex.bestCexPriceUsd)}</code> (${intel.cexVsDex.bestCexSpreadBps?.toFixed(1) ?? '—'} bps spread · CEX ±2% <code>${fmtUsd(intel.cexVsDex.totalCexDepth2PctUsd, true)}</code> vs DEX <code>${fmtUsd(intel.cexVsDex.totalDexDepth2PctUsd, true)}</code>)`
+      );
+    }
+    if (intel?.derivatives.equityPerp) {
+      const p = intel.derivatives.equityPerp;
+      lines.push(
+        `• <b>24/7 ${escHtml(p.symbol)}-PERP:</b> OI <code>${fmtUsd(p.openInterestUsd, true)}</code> · Fund <code>${p.fundingRatePct !== null ? `${p.fundingRatePct >= 0 ? '+' : ''}${p.fundingRatePct.toFixed(4)}%` : '—'}</code>`
+      );
+    }
+    if (intel?.solanaPools.poolCount) {
+      lines.push(
+        `• <b>Solana Ecosystem:</b> <code>${intel.solanaPools.poolCount} pools</code> · TVL <code>${fmtUsd(intel.solanaPools.totalTvlUsd, true)}</code>`
+      );
+    }
+
+    const png = await renderDossierOgPng(dossier);
+    const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(r.ticker)}`;
+    const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(r.ticker)}/notebook`;
+    await tgSendPhoto(
+      env.TELEGRAM_BOT_TOKEN,
+      chatId,
+      png,
+      `between-bells-${r.ticker}.png`,
+      lines.join('\n'),
+      [
+        [
+          { text: `Open ${r.ticker} Dossier →`, url: dossierUrl },
+          { text: 'Verify Math (.ipynb)', url: nbUrl },
+        ],
+      ]
+    );
+    return;
+  }
+
+  if (cmd === '/split' || cmd === '/depeg') {
+    const sessions = await store.getSessions();
+    const target = sessions.find((s) => s.status === 'live') ?? sessions[0];
+    if (!target) return;
+    let rows = await store.getSessionStripRows(target.session_id);
+    if (rows.length === 0) rows = await metrics.recomputeSession(target.session_id);
+
+    const dual = rows
+      .filter((r) => r.isDualIssuer)
+      .sort((a, b) => (b.peakDispersionBps ?? 0) - (a.peakDispersionBps ?? 0));
+
+    const lines = [
+      `<b>⚖️ Cross-Issuer Splits · ${escHtml(target.label)}</b>`,
+      `xStocks (BackedFi) vs. Backpack Securities on Solana:`,
+      '',
+      ...dual.map((r) => {
+        const live = r.liveDispersionBps !== null ? `now ${Math.round(r.liveDispersionBps)}` : '';
+        const peak = r.peakDispersionBps !== null ? `peak ${Math.round(r.peakDispersionBps)} bps` : '—';
+        return `• <b>${escHtml(r.ticker)}:</b> <code>${peak}</code>${live ? ` (${live})` : ''}${r.isIssuerDepeg ? ' ⚠️ DEPEG' : ''}`;
+      }),
+    ];
+    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
+      [{ text: 'Inspect Live Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(target.session_id)}` }],
+    ]);
+    return;
+  }
+
+  if (cmd === '/intraday' || cmd === '/basis') {
+    const data = await metrics.buildIntradayBasis(liveQuotes);
+    const top = [...data.rows]
+      .sort((a, b) => Math.abs(b.primaryBasisBps ?? 0) - Math.abs(a.primaryBasisBps ?? 0))
+      .slice(0, 8);
+    const lines = [
+      `<b>🟢 Intraday RWA Basis (${escHtml(data.regime)})</b>`,
+      `Solana DEX vs. Wall St 5m spot &amp; Jupiter $10K RT:`,
+      '',
+      ...top.map((r) => {
+        const rt = r.issuers[0]?.roundTrip10kBps;
+        return `• <b>${escHtml(r.ticker)}:</b> Wall St <code>${fmtUsd(r.wallStPriceUsd)}</code> · Sol <code>${fmtUsd(r.issuers[0]?.priceUsd)}</code> · Basis <code>${fmtBps(r.primaryBasisBps)}</code>${rt !== null && rt !== undefined ? ` · RT ${rt.toFixed(0)}bps` : ''}`;
+      }),
+    ];
+    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
+      [{ text: 'Open Intraday Basis →', url: PUBLIC_ORIGIN }],
+    ]);
+    return;
+  }
+
+  if (cmd === '/rwa') {
+    const instruments = await store.getInstruments();
+    const tracked = new Set(instruments.map((i) => i.ticker.toUpperCase()));
+    const eco = await fetchRwaEcosystem(env, tracked);
+    const lines = [
+      `<b>🌐 CoinGecko Tokenized Stocks &amp; RWA Macro</b>`,
+      `• <b>Tokenized Stocks Mcap:</b> <code>${fmtUsd(eco.totalTokenizedStocksMcapUsd, true)}</code> (${eco.totalTokenizedStocksChange24hPct !== null ? `${eco.totalTokenizedStocksChange24hPct >= 0 ? '+' : ''}${eco.totalTokenizedStocksChange24hPct.toFixed(1)}%` : '—'})`,
+      `• <b>Global 24h Volume:</b> <code>${fmtUsd(eco.totalTokenizedStocksVol24hUsd, true)}</code>`,
+      `• <b>Indexed RWAs:</b> <code>${eco.totalRwaAssetsTracked.toLocaleString()}</code> across <code>${eco.totalRwaIssuersCount}</code> issuers`,
+      '',
+      `<b>Issuer Volume Share:</b>`,
+      ...eco.issuers.map(
+        (i) => `• ${escHtml(i.name)}: <code>${fmtUsd(i.volume24hUsd, true)}</code> (${i.volumeSharePct}%)${i.trackedInBetweenBells ? ' ✓' : ''}`
+      ),
+      '',
+      `<b>Top 24/7 RWA Perpetuals:</b>`,
+      ...eco.rwaPerpLeaders.slice(0, 4).map(
+        (p) => `• <b>${escHtml(p.symbol)}-PERP:</b> OI <code>${fmtUsd(p.openInterestUsd, true)}</code> · Fund <code>${p.fundingRatePct !== null ? `${p.fundingRatePct >= 0 ? '+' : ''}${p.fundingRatePct.toFixed(4)}%` : '—'}</code>`
+      ),
+    ];
+    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
+      [{ text: 'Explore Between Bells →', url: PUBLIC_ORIGIN }],
+    ]);
+  }
+}

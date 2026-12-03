@@ -267,6 +267,9 @@ export function HomePage({
         </div>
         <div className="font-mono-tabular flex flex-wrap items-center gap-3">
           <span>On-chain: CoinGecko + Jupiter · Prints: NYSE/Nasdaq · TLP (Borjigin &amp; He, 2025)</span>
+          <a href="https://t.me/betweenbells" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
+            Telegram
+          </a>
           <a href="/rss.xml" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
             RSS Feed
           </a>

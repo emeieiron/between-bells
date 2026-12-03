@@ -3,6 +3,7 @@
 **Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium (TLP) on Solana tokenized U.S. equities when NYSE and Nasdaq are closed.**
 
 Live deployment: https://between-bells.em-eieiron.workers.dev  
+Telegram Channel: https://t.me/betweenbells  
 RSS Digest Feed: https://between-bells.em-eieiron.workers.dev/rss.xml
 
 ---
@@ -79,6 +80,7 @@ All-in-one TypeScript monorepo deployed to **Cloudflare Workers + Static Assets 
 | `GET /api/v1/term-structure` | Empirical TLP term structure by closure duration bucket (ex single-issuer depegs) |
 | `GET /api/v1/stream` | Server-Sent Events (SSE) stream from `LiveTapeDO` (`heartbeat`, `swap_print`, `price_tick`, `pool_stats`, `ohlcv_tick`) |
 | `GET /rss.xml` | RSS 2.0 feed of automated 09:35 ET Opening Settlement & Sunday 18:00 ET Pre-Futures digests |
+| `POST /api/v1/telegram/webhook` | Secret-authenticated Telegram Bot webhook (`/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
 | `GET /api/v1/og/home.png`<br>`GET /api/v1/og/session/:sessionId.png`<br>`GET /api/v1/og/session/:sessionId/:ticker.png` | Zero-dependency edge-rendered `1200×630` PNG OpenGraph preview cards |
 
 ---
