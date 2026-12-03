@@ -209,17 +209,17 @@ export async function fetchTickerIntelligence(
   const cexVenues = allVenues.filter((v) => v.marketType === 'cex');
   const dexVenues = allVenues.filter((v) => v.marketType === 'dex');
 
-  // Prefer tightest-spread, green-trust deep CEX orderbook (e.g., Kraken / Bybit) over wide-spread venues
-  const deepTrustedCex = cexVenues.filter(
+  // Prefer tightest-spread deep CEX orderbook (e.g., Kraken 2 bps / Bybit 3 bps) over wide-spread venues
+  const deepCex = cexVenues.filter(
     (v) =>
-      v.trustScore === 'green' &&
       (v.depthUp2PctUsd ?? 0) >= 50_000 &&
       v.spreadBps !== null &&
-      v.spreadBps > 0
+      v.spreadBps > 0 &&
+      v.trustScore !== 'red'
   );
   const bestCex =
-    (deepTrustedCex.length > 0
-      ? [...deepTrustedCex].sort((a, b) => (a.spreadBps ?? 9999) - (b.spreadBps ?? 9999))[0]
+    (deepCex.length > 0
+      ? [...deepCex].sort((a, b) => (a.spreadBps ?? 9999) - (b.spreadBps ?? 9999))[0]
       : [...cexVenues].sort((a, b) => (b.depthUp2PctUsd ?? 0) - (a.depthUp2PctUsd ?? 0))[0]) ??
     null;
 
