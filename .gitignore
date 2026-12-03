@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
 
 # Dependencies & builds
 node_modules/

@@ -1,0 +1,21 @@
+{
+  "name": "@between-bells/worker",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@between-bells/analytics": "workspace:*",
+    "@between-bells/shared": "workspace:*",
+    "hono": "^4.7.6"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  },
+  "scripts": {
+    "types": "wrangler types",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "wrangler dev",
+    "deploy:dry": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  }
+}
