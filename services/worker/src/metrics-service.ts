@@ -68,6 +68,34 @@ export class WorkerMetricsService {
     const nowTs = Math.floor(Date.now() / 1000);
     const isSettled = session.status === 'settled';
     const seriesEndTs = isSettled ? session.open_ts + 4 * 3600 : Math.min(nowTs, session.open_ts);
+
+    // Bulk-load session data across all pools in 4 total D1 queries (instead of 92 per-pool queries!)
+    const [allCandles, allSessionSnaps, allWeekdayReserves, allSessionPrints] = await Promise.all([
+      this.store.getAllOhlcvInRange('5m', session.close_ts - 3600, seriesEndTs),
+      this.store.getAllSnapshotsInRange(session.close_ts, session.open_ts),
+      this.store.getAllWeekdayBaselineReserves(session.close_ts - 14 * 86_400),
+      this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 2000),
+    ]);
+
+    const candlesByPool = new Map<string, OhlcvCandle[]>();
+    for (const c of allCandles) {
+      const list = candlesByPool.get(c.poolAddress) ?? [];
+      list.push(c);
+      candlesByPool.set(c.poolAddress, list);
+    }
+    const snapsByPool = new Map<string, typeof allSessionSnaps>();
+    for (const s of allSessionSnaps) {
+      const list = snapsByPool.get(s.pool_address) ?? [];
+      list.push(s);
+      snapsByPool.set(s.pool_address, list);
+    }
+    const printsByPool = new Map<string, typeof allSessionPrints>();
+    for (const p of allSessionPrints) {
+      const list = printsByPool.get(p.poolAddress) ?? [];
+      list.push(p);
+      printsByPool.set(p.poolAddress, list);
+    }
+
     const rows: StripRow[] = [];
 
     for (const inst of instruments) {
@@ -87,17 +115,10 @@ export class WorkerMetricsService {
       let totalVolumeUsd = 0;
 
       for (const pool of orderedPools) {
-        const [candles, sessionSnaps, weekdayReserves, prints] = await Promise.all([
-          this.store.getOhlcv(pool.pool_address, '5m', session.close_ts - 3600, seriesEndTs),
-          this.store.getSnapshotsInRange(pool.pool_address, session.close_ts, session.open_ts),
-          this.store.getWeekdayBaselineReserves(pool.pool_address, session.close_ts - 14 * 86_400),
-          this.store.getSwapPrints({
-            poolAddresses: [pool.pool_address],
-            startTs: session.close_ts,
-            endTs: session.open_ts,
-            limit: 300,
-          }),
-        ]);
+        const candles = candlesByPool.get(pool.pool_address) ?? [];
+        const sessionSnaps = snapsByPool.get(pool.pool_address) ?? [];
+        const weekdayReserves = allWeekdayReserves.get(pool.pool_address) ?? [];
+        const prints = printsByPool.get(pool.pool_address) ?? [];
 
         candlesByIssuer.set(pool.issuer, candles);
 

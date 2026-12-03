@@ -272,6 +272,111 @@ export class D1Store {
     return (res.results ?? []).map((r) => r.reserve_usd);
   }
 
+  public async getAllOhlcvInRange(
+    timeframe: '5m' | '15m' | '1h',
+    startTs: number,
+    endTs: number
+  ): Promise<OhlcvCandle[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT pool_address, timeframe, ts, open, high, low, close, volume_usd
+         FROM ohlcv_candles
+         WHERE timeframe = ? AND ts >= ? AND ts <= ?
+         ORDER BY ts ASC`
+      )
+      .bind(timeframe, startTs, endTs)
+      .all<{
+        pool_address: string;
+        timeframe: '5m' | '15m' | '1h';
+        ts: number;
+        open: number;
+        high: number;
+        low: number;
+        close: number;
+        volume_usd: number;
+      }>();
+    return (res.results ?? []).map((r) => ({
+      poolAddress: r.pool_address,
+      timeframe: r.timeframe,
+      ts: r.ts,
+      open: r.open,
+      high: r.high,
+      low: r.low,
+      close: r.close,
+      volumeUsd: r.volume_usd,
+    }));
+  }
+
+  public async getAllSnapshotsInRange(startTs: number, endTs: number): Promise<DbPoolSnapshot[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT pool_address, ts, price_usd, reserve_usd, volume_24h_usd, tx_count_5m, market_regime
+         FROM pool_snapshots
+         WHERE ts >= ? AND ts <= ?
+         ORDER BY ts ASC`
+      )
+      .bind(startTs, endTs)
+      .all<DbPoolSnapshot>();
+    return res.results ?? [];
+  }
+
+  public async getAllWeekdayBaselineReserves(sinceTs: number): Promise<Map<string, number[]>> {
+    const res = await this.db
+      .prepare(
+        `SELECT pool_address, reserve_usd FROM pool_snapshots
+         WHERE market_regime = 'REGULAR_HOURS' AND ts >= ? AND reserve_usd > 0`
+      )
+      .bind(sinceTs)
+      .all<{ pool_address: string; reserve_usd: number }>();
+    const map = new Map<string, number[]>();
+    for (const r of res.results ?? []) {
+      const list = map.get(r.pool_address) ?? [];
+      list.push(r.reserve_usd);
+      map.set(r.pool_address, list);
+    }
+    return map;
+  }
+
+  public async getAllSwapPrintsInRange(
+    startTs: number,
+    endTs: number,
+    limit = 2000
+  ): Promise<SwapPrint[]> {
+    const res = await this.db
+      .prepare(
+        `SELECT tx_hash, pool_address, ts, side, price_usd, volume_usd,
+                token_amount, maker_address, drift_bps, source
+         FROM swap_prints
+         WHERE ts >= ? AND ts <= ?
+         ORDER BY ts DESC LIMIT ?`
+      )
+      .bind(startTs, endTs, limit)
+      .all<{
+        tx_hash: string;
+        pool_address: string;
+        ts: number;
+        side: 'buy' | 'sell';
+        price_usd: number;
+        volume_usd: number;
+        token_amount: number | null;
+        maker_address: string | null;
+        drift_bps: number | null;
+        source: 'ws' | 'rest_backfill';
+      }>();
+    return (res.results ?? []).map((r) => ({
+      txHash: r.tx_hash,
+      poolAddress: r.pool_address,
+      ts: r.ts,
+      side: r.side,
+      priceUsd: r.price_usd,
+      volumeUsd: r.volume_usd,
+      tokenAmount: r.token_amount,
+      makerAddress: r.maker_address,
+      driftBps: r.drift_bps,
+      source: r.source,
+    }));
+  }
+
   public async upsertOhlcvBatch(candles: OhlcvCandle[]): Promise<void> {
     if (candles.length === 0) return;
     const stmt = this.db.prepare(

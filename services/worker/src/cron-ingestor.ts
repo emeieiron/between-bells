@@ -42,8 +42,9 @@ async function cgFetch<T>(
   baseUrl: string,
   apiKey: string,
   path: string,
-  store: D1Store
+  counters: { calls: number; errors: number }
 ): Promise<T | null> {
+  counters.calls += 1;
   try {
     const res = await fetch(`${baseUrl}${path}`, {
       headers: {
@@ -52,13 +53,12 @@ async function cgFetch<T>(
       },
     });
     if (!res.ok) {
-      await store.recordTelemetry('rest', 1, 1, 1);
+      counters.errors += 1;
       return null;
     }
-    await store.recordTelemetry('rest', 1, 1, 0);
     return (await res.json()) as T;
   } catch {
-    await store.recordTelemetry('rest', 1, 1, 1);
+    counters.errors += 1;
     return null;
   }
 }
@@ -155,6 +155,7 @@ export async function runCronIngestion(
 
   const pools = await store.getActivePools();
   if (pools.length === 0) return;
+  const cgCounters = { calls: 0, errors: 0 };
 
   // 1. Batch /pools/multi snapshot for ALL active pools (1 REST call)
   const addrs = pools.map((p) => p.pool_address).join(',');
@@ -162,7 +163,7 @@ export async function runCronIngestion(
     env.COINGECKO_REST_BASE,
     apiKey,
     `/onchain/networks/solana/pools/multi/${addrs}`,
-    store
+    cgCounters
   );
 
   const byAddr = new Map<string, DbPool>(pools.map((p) => [p.pool_address, p]));
@@ -191,8 +192,8 @@ export async function runCronIngestion(
   }
   await store.insertSnapshotsBatch(snaps);
 
-  // 2. Rotating slice of 6 pools for 5m OHLCV + recent /trades (all 23 pools updated every 4 min)
-  const sliceSize = 6;
+  // 2. Rotating slice of 4 pools for 5m OHLCV + recent /trades (all 23 pools updated every 6 min; <= 9 REST calls/min)
+  const sliceSize = 4;
   const startIdx = (minuteBucket * sliceSize) % pools.length;
   const slicePools: DbPool[] = [];
   for (let i = 0; i < Math.min(sliceSize, pools.length); i++) {
@@ -214,7 +215,7 @@ export async function runCronIngestion(
       env.COINGECKO_REST_BASE,
       apiKey,
       `/onchain/networks/solana/pools/${pool.pool_address}/ohlcv/minute?aggregate=5&limit=24&currency=usd&token=${pool.mint_address}`,
-      store
+      cgCounters
     );
     for (const row of ohlcv?.data?.attributes?.ohlcv_list ?? []) {
       const [ts, open, high, low, close, volumeUsd] = row;
@@ -236,7 +237,7 @@ export async function runCronIngestion(
       env.COINGECKO_REST_BASE,
       apiKey,
       `/onchain/networks/solana/pools/${pool.pool_address}/trades?trade_volume_in_usd_greater_than=0`,
-      store
+      cgCounters
     );
     const refClose = refMap.get(pool.ticker) ?? null;
     for (const t of (trades?.data ?? []).slice(0, 60)) {
@@ -347,9 +348,12 @@ export async function runCronIngestion(
     }
   }
 
-  // 4. Refresh active session metrics every 2 minutes
+  // 4. Refresh active session metrics every 2 minutes + record batched REST telemetry (1 D1 query)
   if (clock.activeClosure && minuteBucket % 2 === 0) {
     await metrics.recomputeSession(clock.activeClosure.sessionId);
+  }
+  if (cgCounters.calls > 0) {
+    await store.recordTelemetry('rest', cgCounters.calls, cgCounters.calls, cgCounters.errors);
   }
 
   console.log(
