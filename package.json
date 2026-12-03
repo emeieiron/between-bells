@@ -1,6 +1,7 @@
 {
   "name": "between-bells",
   "version": "1.0.0",
+  "license": "Apache-2.0",
   "private": true,
   "description": "Between Bells — Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium on Solana tokenized equities when Wall Street is closed.",
   "scripts": {
