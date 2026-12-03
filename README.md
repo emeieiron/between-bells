@@ -80,8 +80,8 @@ All-in-one TypeScript monorepo deployed to **Cloudflare Workers + Static Assets 
 | `GET /api/v1/term-structure` | Empirical TLP term structure by closure duration bucket (ex single-issuer depegs) |
 | `GET /api/v1/stream` | Server-Sent Events (SSE) stream from `LiveTapeDO` (`heartbeat`, `swap_print`, `price_tick`, `pool_stats`, `ohlcv_tick`) |
 | `GET /rss.xml` | RSS 2.0 feed of automated 09:35 ET Opening Settlement & Sunday 18:00 ET Pre-Futures digests |
-| `POST /api/v1/telegram/webhook` | Secret-authenticated Telegram Bot webhook (`/widget` Bot API 10.4 interactive HTML terminal + `widget_query`, `/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
-| `POST /api/v1/telegram/sync` | Secret-authenticated bot command menu & webhook `allowed_updates` sync (`message`, `widget_query`, `shared_widget_query`) |
+| `POST /api/v1/telegram/webhook` | Secret-authenticated Telegram Bot webhook (`/widget` interactive terminal + Mini App + Bot API 10.4 `widget_query` & `callback_query`, `/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
+| `POST /api/v1/telegram/sync` | Secret-authenticated bot command menu & webhook `allowed_updates` sync (`message`, `callback_query`, `widget_query`, `shared_widget_query`) |
 | `GET /api/v1/og/home.png`<br>`GET /api/v1/og/session/:sessionId.png`<br>`GET /api/v1/og/session/:sessionId/:ticker.png` | Zero-dependency edge-rendered `1200×630` PNG OpenGraph preview cards |
 
 ---
@@ -100,7 +100,7 @@ cp .env.example .env
 # Add your COINGECKO_PRO_API_KEY to .env
 
 pnpm build
-pnpm test        # Runs NYSE calendar, TLP analytics & Telegram Widget compliance suite (22 tests)
+pnpm test        # Runs NYSE calendar, TLP analytics & Telegram Widget compliance suite (23 tests)
 pnpm typecheck   # Typechecks all 5 workspace packages
 ```
 

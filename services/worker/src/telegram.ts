@@ -8,7 +8,9 @@ import {
   BETWEEN_BELLS_WIDGET_HTML,
   buildWidgetCaption,
   buildWidgetStateForQuery,
+  renderInteractiveTerminalMessage,
   serializeWidgetState,
+  type TgInlineKeyboard,
 } from './telegram-widget.js';
 
 export interface TelegramEnv {
@@ -53,7 +55,7 @@ function normalizeChannelId(raw: string): string {
   return trimmed;
 }
 
-type InlineKeyboard = Array<Array<{ text: string; url: string }>>;
+type InlineKeyboard = TgInlineKeyboard;
 
 async function tgSendMessage(
   botToken: string,
@@ -71,6 +73,70 @@ async function tgSendMessage(
         parse_mode: 'HTML',
         disable_web_page_preview: true,
         ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+      }),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 180)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function tgEditMessageText(
+  botToken: string,
+  target: { chatId?: number; messageId?: number; inlineMessageId?: string },
+  htmlText: string,
+  keyboard?: InlineKeyboard
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const payload: Record<string, unknown> = {
+      text: htmlText,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+    };
+    if (target.inlineMessageId) {
+      payload.inline_message_id = target.inlineMessageId;
+    } else if (target.chatId !== undefined && target.messageId !== undefined) {
+      payload.chat_id = target.chatId;
+      payload.message_id = target.messageId;
+    } else {
+      return { ok: false, error: 'Missing message coordinates' };
+    }
+
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/editMessageText`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(7_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      if (body.includes('message is not modified')) return { ok: true };
+      return { ok: false, error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function tgAnswerCallbackQuery(
+  botToken: string,
+  callbackQueryId: string,
+  text?: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        callback_query_id: callbackQueryId,
+        ...(text ? { text: text.slice(0, 190) } : {}),
       }),
       signal: AbortSignal.timeout(7_000),
     });
@@ -236,7 +302,7 @@ export async function syncTelegramBotConfig(env: TelegramEnv): Promise<{
   }
   const base = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
   const commands = [
-    { command: 'widget', description: 'Interactive in-chat live terminal (DM)' },
+    { command: 'widget', description: 'Interactive in-chat live terminal & Mini App' },
     { command: 'tape', description: 'Live off-hours tape summary + chart card' },
     { command: 'check', description: 'Ticker chart, CEX vs DEX depth & RWA Perp' },
     { command: 'split', description: 'xStocks vs Backpack cross-issuer spreads' },
@@ -258,7 +324,7 @@ export async function syncTelegramBotConfig(env: TelegramEnv): Promise<{
       body: JSON.stringify({
         url: `${PUBLIC_ORIGIN}/api/v1/telegram/webhook`,
         secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-        allowed_updates: ['message', 'widget_query', 'shared_widget_query'],
+        allowed_updates: ['message', 'callback_query', 'widget_query', 'shared_widget_query'],
       }),
       signal: AbortSignal.timeout(8_000),
     }),
@@ -595,8 +661,17 @@ export async function checkAndPostMicrostructureAlerts(
 // ============================================================================
 
 interface TgMessage {
+  message_id?: number;
   chat: { id: number; type: string };
   text?: string;
+}
+
+export interface TgCallbackQuery {
+  id: string;
+  from: { id: number; first_name?: string; username?: string };
+  message?: TgMessage;
+  inline_message_id?: string;
+  data?: string;
 }
 
 export interface TgWidgetQuery {
@@ -614,6 +689,7 @@ export interface TgWidgetQuery {
 export interface TgUpdate {
   update_id?: number;
   message?: TgMessage;
+  callback_query?: TgCallbackQuery;
   widget_query?: TgWidgetQuery;
   shared_widget_query?: TgWidgetQuery;
 }
@@ -628,18 +704,6 @@ async function sendInteractiveWidgetToChat(
   rawArg: string
 ): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN) return;
-
-  // Production Bot API 10.4 currently restricts sendWidget to private chats with the bot
-  if (chatType !== 'private') {
-    const startParam = rawArg ? `widget_${rawArg}` : 'widget';
-    await tgSendMessage(
-      env.TELEGRAM_BOT_TOKEN,
-      chatId,
-      `<b>⚡ Interactive In-Chat Widget</b>\nTelegram currently enables live HTML widgets inside private chats with the bot. Tap below to open the interactive terminal in DM (or use <code>/tape</code> / <code>/check NVDA</code> right here).`,
-      [[{ text: 'Open In-Chat Widget in DM →', url: `https://t.me/between_bells_bot?start=${startParam}` }]]
-    );
-    return;
-  }
 
   let initialCmd = 't';
   if (rawArg) {
@@ -658,30 +722,96 @@ async function sendInteractiveWidgetToChat(
   }
 
   const state = await buildWidgetStateForQuery(env, store, metrics, liveQuotes, initialCmd);
-  const chatData = serializeWidgetState(state);
-  const caption = buildWidgetCaption(state);
+  const isPrivate = chatType === 'private';
 
-  const res = await tgSendWidget(
-    env.TELEGRAM_BOT_TOKEN,
-    chatId,
-    BETWEEN_BELLS_WIDGET_HTML,
-    chatData,
-    caption
-  );
-
-  if (!res.ok) {
-    console.error(
-      JSON.stringify({
-        event: 'tg_send_widget_error',
-        error: res.error ?? 'unknown',
-      })
-    );
-    await tgSendMessage(
+  // Primary path: Bot API 10.4 native in-message HTML widget (private chats).
+  // Automatically upgrades when Telegram lifts the server-side production gate.
+  if (isPrivate) {
+    const chatData = serializeWidgetState(state);
+    const caption = buildWidgetCaption(state);
+    const res = await tgSendWidget(
       env.TELEGRAM_BOT_TOKEN,
       chatId,
-      `Could not launch the interactive widget right now (${escHtml(res.error ?? 'API error')}). Try <code>/tape</code> or <code>/check NVDA</code> in the meantime.`
+      BETWEEN_BELLS_WIDGET_HTML,
+      chatData,
+      caption
+    );
+    if (res.ok) return;
+    console.info(
+      JSON.stringify({
+        event: 'tg_send_widget_fallback',
+        reason: res.error ?? 'unknown',
+      })
     );
   }
+
+  // Production interactive fallback: in-place editable monospace terminal + native Mini App button
+  const terminal = renderInteractiveTerminalMessage(state, isPrivate);
+  const fallbackRes = await tgSendMessage(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    terminal.html,
+    terminal.keyboard
+  );
+  if (!fallbackRes.ok) {
+    console.error(
+      JSON.stringify({
+        event: 'tg_terminal_fallback_error',
+        error: fallbackRes.error ?? 'unknown',
+      })
+    );
+  }
+}
+
+async function sendPngChartForTarget(
+  env: TelegramEnv,
+  store: D1Store,
+  metrics: WorkerMetricsService,
+  chatId: number,
+  target: string
+): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  const upper = target.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (upper === 'TAPE') {
+    const sessions = await metrics.getAllSessionSummaries();
+    const s = sessions.find((x) => x.status === 'live') ?? sessions[0];
+    if (!s) return;
+    let rows = await store.getSessionStripRows(s.sessionId);
+    if (rows.length === 0) rows = await metrics.recomputeSession(s.sessionId);
+    const png = await renderSessionOgPng(s, rows);
+    await tgSendPhoto(
+      env.TELEGRAM_BOT_TOKEN,
+      chatId,
+      png,
+      `between-bells-${s.sessionId}.png`,
+      `<b>📊 ${escHtml(s.label)} (${s.status.toUpperCase()})</b> · Off-hours volume <code>${fmtUsd(s.aggregateVolumeUsd, true)}</code>`,
+      [[{ text: 'Open Full Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(s.sessionId)}` }]]
+    );
+    return;
+  }
+
+  const sessions = await store.getSessions();
+  const s = sessions.find((x) => x.status === 'live') ?? sessions[0];
+  if (!s) return;
+  const dossier = await metrics.buildDossier(s.session_id, upper);
+  if (!dossier) return;
+  const png = await renderDossierOgPng(dossier);
+  const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(dossier.stripRow.ticker)}`;
+  const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(dossier.stripRow.ticker)}/notebook`;
+  await tgSendPhoto(
+    env.TELEGRAM_BOT_TOKEN,
+    chatId,
+    png,
+    `between-bells-${dossier.stripRow.ticker}.png`,
+    `<b>📈 ${escHtml(dossier.stripRow.ticker)} — ${escHtml(dossier.session.label)}</b>\nClose <code>${fmtUsd(dossier.stripRow.refCloseUsd)}</code> · Drift <code>${fmtBps(dossier.stripRow.primaryDriftBps)}</code>`,
+    [
+      [
+        { text: `Open ${dossier.stripRow.ticker} Dossier →`, url: dossierUrl },
+        { text: 'Verify Math (.ipynb)', url: nbUrl },
+      ],
+    ]
+  );
 }
 
 export async function handleTelegramUpdate(
@@ -742,7 +872,61 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  // 2. Handle Interactive Slash Commands
+  // 2. Handle Interactive Terminal Callback Queries (in-place editMessageText + PNG chart)
+  const cq = update.callback_query;
+  if (cq) {
+    const raw = (cq.data ?? '').trim();
+    const chatId = cq.message?.chat.id;
+    const messageId = cq.message?.message_id;
+    const isPrivate = cq.message?.chat.type === 'private';
+
+    try {
+      if (raw.startsWith('p:') && chatId !== undefined) {
+        const target = raw.slice(2) || 'TAPE';
+        await tgAnswerCallbackQuery(env.TELEGRAM_BOT_TOKEN, cq.id, `Rendering ${target} chart…`);
+        await sendPngChartForTarget(env, store, metrics, chatId, target);
+        return;
+      }
+
+      if (raw.startsWith('w:')) {
+        let cmdStr = raw.slice(2);
+        const isRefresh = cmdStr.endsWith(':r');
+        if (isRefresh) cmdStr = cmdStr.slice(0, -2);
+
+        const state = await buildWidgetStateForQuery(env, store, metrics, liveQuotes, cmdStr || 't');
+        const terminal = renderInteractiveTerminalMessage(state, isPrivate);
+
+        const editTarget = cq.inline_message_id
+          ? { inlineMessageId: cq.inline_message_id }
+          : { chatId, messageId };
+        const [editRes] = await Promise.all([
+          tgEditMessageText(env.TELEGRAM_BOT_TOKEN, editTarget, terminal.html, terminal.keyboard),
+          tgAnswerCallbackQuery(
+            env.TELEGRAM_BOT_TOKEN,
+            cq.id,
+            isRefresh ? `Refreshed · ${new Date(state.u * 1000).toISOString().slice(11, 19)} UTC` : undefined
+          ),
+        ]);
+        if (!editRes.ok) {
+          console.warn(JSON.stringify({ event: 'tg_callback_edit_warn', error: editRes.error }));
+        }
+        return;
+      }
+
+      await tgAnswerCallbackQuery(env.TELEGRAM_BOT_TOKEN, cq.id);
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'tg_callback_query_error',
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+      await tgAnswerCallbackQuery(env.TELEGRAM_BOT_TOKEN, cq.id, 'Update failed — try again');
+    }
+    return;
+  }
+
+  // 3. Handle Interactive Slash Commands
   const msg = update.message;
   if (!msg?.text) return;
 
@@ -772,24 +956,29 @@ export async function handleTelegramUpdate(
   }
 
   if (cmd === '/start' || cmd === '/help') {
+    const isPrivate = msg.chat.type === 'private';
     const help = [
       `<b>🔔 Between Bells Bot</b>`,
       `Empirical market-microstructure monitor measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities (powered by CoinGecko Pro + Jupiter).`,
       '',
       `<b>Commands:</b>`,
-      `• <code>/widget</code> or <code>/widget NVDA</code> — Interactive in-chat live terminal (Bot API 10.4 HTML widget with SVG sparkline, CEX vs. DEX depth &amp; live auto-refresh)`,
+      `• <code>/widget</code> or <code>/widget NVDA</code> — Interactive in-chat live terminal (tap tabs/tickers in-place + launch Mini App)`,
       `• <code>/tape</code> — Live off-hours tape summary + PNG chart card`,
       `• <code>/check NVDA</code> — Ticker chart card, CEX vs. Solana DEX ±2% depth &amp; 24/7 RWA Perp OI`,
       `• <code>/split</code> — Widest xStocks vs. Backpack cross-issuer spreads &amp; depegs`,
       `• <code>/intraday</code> — Live Wall St spot vs. Solana DEX RWA basis`,
       `• <code>/rwa</code> — CoinGecko global tokenized stocks mcap &amp; issuer share`,
     ].join('\n');
-    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, help, [
+    const kb: InlineKeyboard = [
       [
-        { text: 'Open Web Terminal →', url: PUBLIC_ORIGIN },
-        { text: 'Join @betweenbells Channel', url: PUBLIC_CHANNEL_URL },
+        isPrivate
+          ? { text: '⚡ Open Live App', web_app: { url: PUBLIC_ORIGIN }, style: 'success' }
+          : { text: 'Open Web Terminal →', url: PUBLIC_ORIGIN },
+        { text: 'Join @betweenbells', url: PUBLIC_CHANNEL_URL },
       ],
-    ]);
+      [{ text: '📊 Launch In-Chat Terminal', callback_data: 'w:t', style: 'primary' }],
+    ];
+    await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, help, kb);
     return;
   }
 

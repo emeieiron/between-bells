@@ -8,6 +8,7 @@ import {
   WIDGET_MAX_HTML_BYTES,
   WIDGET_MAX_ZLIB_BYTES,
   parseWidgetCommand,
+  renderInteractiveTerminalMessage,
   serializeWidgetState,
   utf8ByteLength,
   type WidgetState,
@@ -376,5 +377,48 @@ describe('Telegram Bot API 10.4 Widget compliance', () => {
     mockTw.colorScheme = 'light';
     for (const fn of twListeners.themeChanged ?? []) fn();
     expect(nodes.bd.innerHTML).toContain('STOCKS MCAP');
+  });
+
+  it('renders valid interactive callback terminal HTML, Unicode sparklines, and compliant keyboards for private & group chats', () => {
+    const tickerState: WidgetState = {
+      v: 'k',
+      c: 'k:NVDA',
+      rg: 'SETTLED',
+      u: 1796340000,
+      s: '2026-11-27',
+      tk: 'NVDA',
+      q: 1,
+      hr: ['NVDA', 'NVIDIA Corp', 'DISCOVERY', '$184.22', '+42.5bp', 1, 'Close $183.44 · ±115bp'],
+      g: [0, 12, 24, 18, 35, 42],
+      gs: 1,
+      cd: [
+        ['NVDAx · xStocks', '$184.22 +42.5bp', 'Jup $10K 14bp', 1],
+        ['CEX · Kraken', '$184.10 2.0bp', '±2% $1.4M / $420K', 0],
+      ],
+    };
+
+    const dm = renderInteractiveTerminalMessage(tickerState, true);
+    expect(dm.html.length).toBeLessThanOrEqual(4096);
+    expect(dm.html).toContain('BETWEEN BELLS');
+    expect(dm.html).toContain('Drift vs. close');
+    expect(dm.html).toContain('CEX · Kraken');
+
+    const dmButtons = dm.keyboard.flat();
+    expect(dmButtons.some((b) => Boolean(b.web_app?.url))).toBe(true);
+    for (const b of dmButtons) {
+      const actions = [b.url, b.callback_data, b.web_app].filter(Boolean).length;
+      expect(actions).toBe(1);
+      if (b.callback_data) {
+        const len = utf8ByteLength(b.callback_data);
+        expect(len).toBeGreaterThanOrEqual(1);
+        expect(len).toBeLessThanOrEqual(64);
+      }
+    }
+
+    // Group chat must never include web_app buttons (Telegram restricts web_app inline buttons to private chats)
+    const grp = renderInteractiveTerminalMessage(tickerState, false);
+    const grpButtons = grp.keyboard.flat();
+    expect(grpButtons.some((b) => Boolean(b.web_app))).toBe(false);
+    expect(grpButtons.some((b) => Boolean(b.url))).toBe(true);
   });
 });

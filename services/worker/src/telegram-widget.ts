@@ -669,6 +669,229 @@ export function buildWidgetCaption(state: WidgetState): string {
 }
 
 // ============================================================================
+// Interactive In-Message Terminal Renderer (callback_query + Telegram Mini App)
+// Used seamlessly whenever Telegram's server gates sendWidget on production
+// (INPUT_MEDIA_WIDGET_NOT_ALLOWED) or in group chats.
+// ============================================================================
+
+export interface TgInlineButton {
+  text: string;
+  url?: string;
+  callback_data?: string;
+  web_app?: { url: string };
+  style?: 'primary' | 'success' | 'danger';
+}
+
+export type TgInlineKeyboard = TgInlineButton[][];
+
+const SPARK_BLOCKS = '▁▂▃▄▅▆▇█';
+
+function escTgHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function padR(s: string, len: number): string {
+  return s.length >= len ? s.slice(0, len) : s + ' '.repeat(len - s.length);
+}
+
+function padL(s: string, len: number): string {
+  return s.length >= len ? s.slice(0, len) : ' '.repeat(len - s.length) + s;
+}
+
+function renderUnicodeSparkline(points: number[]): { line: string; min: number; max: number } | null {
+  if (!points || points.length < 2) return null;
+  const min = Math.min(0, ...points);
+  const max = Math.max(0, ...points);
+  const span = max - min || 1;
+  const chars = points.map((v) => {
+    const idx = Math.max(0, Math.min(SPARK_BLOCKS.length - 1, Math.round(((v - min) / span) * (SPARK_BLOCKS.length - 1))));
+    return SPARK_BLOCKS[idx];
+  });
+  return { line: chars.join(''), min, max };
+}
+
+function renderUnicodeBar(pct: number, width = 9): string {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const filled = Math.max(clamped > 0 ? 1 : 0, Math.round((clamped / 100) * width));
+  return '█'.repeat(filled) + '░'.repeat(Math.max(0, width - filled));
+}
+
+function buildDeepLinkUrl(state: WidgetState): string {
+  if (state.v === 'k' && state.s && state.tk) {
+    return `${WIDGET_PUBLIC_ORIGIN}/session/${encodeURIComponent(state.s)}/${encodeURIComponent(state.tk)}`;
+  }
+  if (state.s) {
+    return `${WIDGET_PUBLIC_ORIGIN}/session/${encodeURIComponent(state.s)}`;
+  }
+  return WIDGET_PUBLIC_ORIGIN;
+}
+
+export function renderInteractiveTerminalMessage(
+  state: WidgetState,
+  isPrivate: boolean
+): { html: string; keyboard: TgInlineKeyboard } {
+  const lines: string[] = [];
+  const badgeIcon = state.lv ? '🟢' : '🔔';
+  lines.push(`${badgeIcon} <b>BETWEEN BELLS</b>  ·  <code>${escTgHtml(state.rg)}</code>`);
+
+  if (state.sh && state.v !== 'r') {
+    lines.push(`<i>${escTgHtml(state.sh[0])}</i>`);
+  }
+
+  if (state.kp && state.kp.length > 0) {
+    const kpiLine = state.kp.map(([lbl, val]) => `${lbl} ${val}`).join('  │  ');
+    lines.push(`<code>${escTgHtml(kpiLine)}</code>`);
+  }
+
+  // Ticker Hero + Sparkline + 2x2 Venue Matrix
+  if (state.v === 'k' && state.hr) {
+    const [tk, nm, vd, price, drift, driftSign, sub] = state.hr;
+    const arrow = driftSign > 0 ? '▲' : driftSign < 0 ? '▼' : '•';
+    lines.push(
+      '',
+      `<b>🔎 ${escTgHtml(tk)}</b> — ${escTgHtml(nm)}  <code>${escTgHtml(vd)}</code>`,
+      `<b>${escTgHtml(price)}</b>  <code>${arrow} ${escTgHtml(drift)}</code>  ·  <i>${escTgHtml(sub)}</i>`
+    );
+
+    const spark = state.g ? renderUnicodeSparkline(state.g) : null;
+    if (spark) {
+      const hi = `${spark.max > 0 ? '+' : ''}${spark.max}bp`;
+      const lo = `${spark.min > 0 ? '+' : ''}${spark.min}bp`;
+      lines.push(
+        `<pre>Drift vs. close (H ${hi} · L ${lo})\n${spark.line}</pre>`
+      );
+    }
+
+    if (state.cd && state.cd.length > 0) {
+      const cardRows = state.cd.map(([lbl, val, subTxt]) => {
+        return `${padR(lbl, 16)} ${val}\n${' '.repeat(17)}${subTxt}`;
+      });
+      lines.push(`<pre>${escTgHtml(cardRows.join('\n'))}</pre>`);
+    }
+  }
+
+  // Tape or Intraday simple row table
+  if (state.rw && state.rw.length > 0) {
+    const hasDepeg = state.rw.some((r) => Boolean(r[1]));
+    const hdr = state.c === 'i' ? 'TKR    WALL ST   BASIS · JUP RT' : 'TKR    SOLANA    METRIC';
+    const body = state.rw.map(([tk, tag, mid, right]) => {
+      const mark = tag ? `${tk}*` : tk;
+      return `${padR(mark, 6)} ${padR(mid, 9)} ${right}`;
+    });
+    lines.push(`<pre>${escTgHtml([hdr, ...body].join('\n'))}</pre>`);
+    if (hasDepeg) {
+      lines.push(`<i>* Single-issuer depeg flagged</i>`);
+    }
+  }
+
+  // Splits or RWA Issuer Share bar table
+  if (state.br && state.br.length > 0) {
+    const hasDepeg = state.br.some((r) => Boolean(r[1]));
+    if (state.v === 'r' && state.sh) {
+      lines.push('', `<b>${escTgHtml(state.sh[0])}</b>`);
+    }
+    const barLines = state.br.map(([left, tag, right, pct]) => {
+      const label = tag ? `${left}*` : left;
+      const colW = state.v === 'r' ? 14 : 6;
+      const barW = state.v === 'r' ? 7 : 9;
+      return `${padR(label, colW)} ${renderUnicodeBar(pct, barW)} ${right}`;
+    });
+    lines.push(`<pre>${escTgHtml(barLines.join('\n'))}</pre>`);
+    if (hasDepeg) {
+      lines.push(`<i>* Single-issuer depeg flagged</i>`);
+    }
+  }
+
+  // Secondary RWA Perps table
+  if (state.rw2 && state.rw2.length > 0) {
+    if (state.sh2) {
+      lines.push(`<b>${escTgHtml(state.sh2[0])}</b>`);
+    }
+    const perpLines = state.rw2.map(
+      ([sym, , oi, fund]) => `${padR(sym, 10)} ${padR(oi, 8)} ${padL(fund, 9)}`
+    );
+    lines.push(`<pre>${escTgHtml(['PERP       OI        FUNDING', ...perpLines].join('\n'))}</pre>`);
+  }
+
+  const utcStr = new Date(state.u * 1000).toISOString().slice(11, 19);
+  lines.push(`<i>Updated ${utcStr} UTC · Tap below to switch views live</i>`);
+
+  // Build interactive Inline Keyboard (<= 64B callback_data per button)
+  const activeTk = state.tk || 'NVDA';
+  const keyboard: TgInlineKeyboard = [
+    [
+      {
+        text: state.v === 't' ? '● Tape' : 'Tape',
+        callback_data: 'w:t',
+        ...(state.v === 't' ? { style: 'primary' as const } : {}),
+      },
+      {
+        text: state.v === 'k' ? '● Ticker' : 'Ticker',
+        callback_data: `w:k:${activeTk}`,
+        ...(state.v === 'k' ? { style: 'primary' as const } : {}),
+      },
+      {
+        text: state.v === 's' ? '● Splits' : 'Splits',
+        callback_data: 'w:s',
+        ...(state.v === 's' ? { style: 'primary' as const } : {}),
+      },
+      {
+        text: state.v === 'r' ? '● RWA' : 'RWA',
+        callback_data: 'w:r',
+        ...(state.v === 'r' ? { style: 'primary' as const } : {}),
+      },
+    ],
+  ];
+
+  if (state.v === 'k') {
+    const chips: string[] = QUICK_TICKERS.includes(activeTk as (typeof QUICK_TICKERS)[number])
+      ? [...QUICK_TICKERS]
+      : [activeTk, ...QUICK_TICKERS.slice(0, 5)];
+    const mkChip = (tk: string): TgInlineButton => ({
+      text: tk === activeTk ? `● ${tk}` : tk,
+      callback_data: `w:k:${tk}`,
+      ...(tk === activeTk ? { style: 'primary' as const } : {}),
+    });
+    keyboard.push(chips.slice(0, 3).map(mkChip));
+    keyboard.push(chips.slice(3, 6).map(mkChip));
+  } else if (state.v === 't') {
+    const isIntraday = state.c === 'i';
+    const topTickers = (state.rw ?? [])
+      .map((r) => r[0])
+      .filter(Boolean)
+      .slice(0, 2);
+    keyboard.push([
+      {
+        text: isIntraday ? '⇄ Off-Hours Tape' : '⇄ Intraday Basis',
+        callback_data: isIntraday ? 'w:t' : 'w:i',
+      },
+      ...topTickers.map((tk) => ({ text: `🔎 ${tk}`, callback_data: `w:k:${tk}` })),
+    ]);
+  } else if (state.v === 's' && state.br && state.br.length > 0) {
+    const topSplits = state.br.slice(0, 4).map((r) => r[0]);
+    keyboard.push(topSplits.map((tk) => ({ text: `🔎 ${tk}`, callback_data: `w:k:${tk}` })));
+  } else if (state.v === 'r' && state.rw2) {
+    const clickablePerps = state.rw2
+      .filter((r) => r[5].startsWith('k:'))
+      .slice(0, 3)
+      .map((r) => ({ text: `🔎 ${r[5].slice(2)}`, callback_data: `w:${r[5]}` }));
+    if (clickablePerps.length > 0) keyboard.push(clickablePerps);
+  }
+
+  const deepUrl = buildDeepLinkUrl(state);
+  const chartTarget = state.v === 'k' && state.tk ? state.tk : 'TAPE';
+  keyboard.push([
+    { text: '↻ Refresh', callback_data: `w:${state.c}:r` },
+    { text: '📈 PNG Chart', callback_data: `p:${chartTarget}` },
+    isPrivate
+      ? { text: '⚡ Live App', web_app: { url: deepUrl }, style: 'success' }
+      : { text: 'Web ↗', url: deepUrl },
+  ]);
+
+  return { html: lines.join('\n'), keyboard };
+}
+
+// ============================================================================
 // Self-Contained Telegram Bot API 10.4 HTML Widget (< 4096 bytes zlib level-9)
 // Strictly adheres to Telegram Widget Profile 1:
 // - Native Telegram theme CSS vars + light-dark() palette (zero opacity/blur)
