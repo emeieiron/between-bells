@@ -1,6 +1,7 @@
 import type {
   OhlcvCandle,
   SessionType,
+  StripRow,
   SwapPrint,
   VerdictType,
 } from '@between-bells/shared';
@@ -8,6 +9,28 @@ import type {
 export const TRADING_DAYS_PER_YEAR = 252;
 export const OVERNIGHT_TRADING_DAY_EQUIV = 0.55;
 export const WEEKEND_TRADING_DAY_EQUIV = 1.5;
+export const MIN_CANDLE_VOLUME_USD = 25;
+
+/**
+ * Filters out zero-volume ghost candles and sub-dust prints (< minVolumeUsd) that distort
+ * drift peaks, cross-issuer dispersion, and chart scales.
+ * Never returns volumeUsd <= 0 candles; falls back to volumeUsd > 0 only if no candle reaches minVolumeUsd.
+ */
+export function filterMeaningfulCandles(
+  candles: OhlcvCandle[],
+  minVolumeUsd = MIN_CANDLE_VOLUME_USD
+): OhlcvCandle[] {
+  const traded = candles.filter(
+    (c) =>
+      Number.isFinite(c.close) &&
+      c.close > 0 &&
+      Number.isFinite(c.volumeUsd) &&
+      c.volumeUsd > 0
+  );
+  if (traded.length === 0) return [];
+  const meaningful = traded.filter((c) => c.volumeUsd >= minVolumeUsd);
+  return meaningful.length > 0 ? meaningful : traded;
+}
 
 export function round(value: number, decimals = 2): number {
   const factor = 10 ** decimals;
@@ -232,9 +255,9 @@ export function computeConvergenceMinutes(params: {
   const { candles, officialOpenUsd, openTs, toleranceBps = 25 } = params;
   if (!Number.isFinite(officialOpenUsd) || officialOpenUsd <= 0) return null;
 
-  const postOpen = candles
-    .filter((c) => c.ts >= openTs && c.ts <= openTs + 4 * 3600)
-    .sort((a, b) => a.ts - b.ts);
+  const postOpen = filterMeaningfulCandles(
+    candles.filter((c) => c.ts >= openTs && c.ts <= openTs + 4 * 3600)
+  ).sort((a, b) => a.ts - b.ts);
 
   if (postOpen.length === 0) return null;
 
@@ -295,48 +318,85 @@ export function estimateConstantProductSlippageBps(
 }
 
 /**
- * Empirical Observed Trade Impact (Kyle's Lambda proxy in bps per $10k traded):
- * Computes median |price_change_bps| / (volume_usd / 10,000) across consecutive meaningful swaps.
+ * Empirical Observed Trade Impact (signed volume-weighted Kyle's lambda in bps per $10k):
+ * Regresses signed trade-to-trade price changes r_i (bps) on signed order flow
+ * x_i = sign_i * (Q_i / $10,000) through the origin: lambda_hat = sum(x_i * r_i) / sum(x_i^2).
+ *
+ * Uses the immediately preceding non-dust print (volumeUsd >= $10) within maxGapSec (default 180s)
+ * as the pre-trade reference price, evaluating only meaningful swaps (volumeUsd >= minTradeUsd,
+ * default $1,000) so small retail spread-bounces cannot explode into hundreds of bps/$10k noise.
+ * Returns null ("Calibrating") when fewer than minPairs observations exist or lambda <= 0.
  */
 export function computeEmpiricalImpactBpsPer10k(
-  prints: Pick<SwapPrint, 'ts' | 'priceUsd' | 'volumeUsd'>[],
-  minTradeUsd = 250
+  prints: Pick<SwapPrint, 'ts' | 'side' | 'priceUsd' | 'volumeUsd'>[],
+  opts?: {
+    minTradeUsd?: number;
+    minPrevUsd?: number;
+    maxGapSec?: number;
+    minPairs?: number;
+    maxReturnBps?: number;
+  }
 ): number | null {
+  const minTradeUsd = opts?.minTradeUsd ?? 1_000;
+  const minPrevUsd = opts?.minPrevUsd ?? 10;
+  const maxGapSec = opts?.maxGapSec ?? 180;
+  const minPairs = opts?.minPairs ?? 6;
+  const maxReturnBps = opts?.maxReturnBps ?? 250;
+
   const sorted = [...prints]
-    .filter((p) => Number.isFinite(p.priceUsd) && p.priceUsd > 0 && p.volumeUsd >= minTradeUsd)
+    .filter(
+      (p) =>
+        Number.isFinite(p.priceUsd) &&
+        p.priceUsd > 0 &&
+        Number.isFinite(p.volumeUsd) &&
+        p.volumeUsd >= minPrevUsd
+    )
     .sort((a, b) => a.ts - b.ts);
 
-  if (sorted.length < 4) return null;
+  if (sorted.length < minPairs + 1) return null;
 
-  const samples: number[] = [];
+  let pairCount = 0;
+  let sumXY = 0;
+  let sumX2 = 0;
+
   for (let i = 1; i < sorted.length; i++) {
     const prev = sorted[i - 1];
     const curr = sorted[i];
-    // Only compare swaps within 15 minutes of each other so we measure execution impact, not multi-hour news gaps
-    if (curr.ts - prev.ts > 900) continue;
-    const deltaBps = Math.abs(((curr.priceUsd - prev.priceUsd) / prev.priceUsd) * 10_000);
-    if (deltaBps === 0 || deltaBps > 500) continue; // ignore unchanged prints or anomalous outliers
-    const scaled = deltaBps / (curr.volumeUsd / 10_000);
-    if (Number.isFinite(scaled) && scaled > 0 && scaled < 2_500) {
-      samples.push(scaled);
-    }
+    if (curr.volumeUsd < minTradeUsd) continue;
+    const dt = curr.ts - prev.ts;
+    if (dt < 0 || dt > maxGapSec) continue;
+
+    const retBps = ((curr.priceUsd - prev.priceUsd) / prev.priceUsd) * 10_000;
+    if (!Number.isFinite(retBps) || Math.abs(retBps) > maxReturnBps) continue;
+
+    const sign = curr.side === 'sell' ? -1 : 1;
+    const signedSize10k = sign * (curr.volumeUsd / 10_000);
+    pairCount += 1;
+    sumXY += signedSize10k * retBps;
+    sumX2 += signedSize10k * signedSize10k;
   }
-  const med = median(samples);
-  return med !== null ? round(med, 2) : null;
+
+  if (pairCount < minPairs || sumX2 <= 0) return null;
+  const lambda = sumXY / sumX2;
+  if (!Number.isFinite(lambda) || lambda <= 0 || lambda > 500) return null;
+  return round(lambda, 2);
 }
 
 /**
- * Picks volume-weighted average price in the pre-open window [openTs - windowSec, openTs],
- * falling back to the last available candle close before openTs.
+ * Picks volume-weighted average price strictly before openTs in [openTs - windowSec, openTs),
+ * excluding the post-open bar at ts === openTs (which covers [09:30, 09:35) ET) and zero/dust bars.
+ * Falls back to the last meaningful candle close strictly before openTs.
  */
 export function computePreOpenPrice(
   candles: OhlcvCandle[],
   openTs: number,
-  windowSec = 1800
+  windowSec = 1800,
+  minVolumeUsd = MIN_CANDLE_VOLUME_USD
 ): number | null {
-  const beforeOpen = candles
-    .filter((c) => c.ts <= openTs && Number.isFinite(c.close) && c.close > 0)
-    .sort((a, b) => a.ts - b.ts);
+  const beforeOpen = filterMeaningfulCandles(
+    candles.filter((c) => c.ts < openTs),
+    minVolumeUsd
+  ).sort((a, b) => a.ts - b.ts);
   if (beforeOpen.length === 0) return null;
 
   const inWindow = beforeOpen.filter((c) => c.ts >= openTs - windowSec);
@@ -355,16 +415,18 @@ export function computePreOpenPrice(
 }
 
 /**
- * Finds the candle with maximum absolute drift inside the True Dark Window [darkStartTs, darkEndTs].
+ * Finds the meaningful candle with maximum absolute drift inside the True Dark Window [darkStartTs, darkEndTs).
  */
 export function computeDarkWindowPeak(
   candles: OhlcvCandle[],
   refCloseUsd: number,
   darkStartTs: number,
-  darkEndTs: number
+  darkEndTs: number,
+  minVolumeUsd = MIN_CANDLE_VOLUME_USD
 ): { priceUsd: number; driftBps: number; ts: number } | null {
-  const inDark = candles.filter(
-    (c) => c.ts >= darkStartTs && c.ts <= darkEndTs && Number.isFinite(c.close) && c.close > 0
+  const inDark = filterMeaningfulCandles(
+    candles.filter((c) => c.ts >= darkStartTs && c.ts < darkEndTs),
+    minVolumeUsd
   );
   if (inDark.length === 0) return null;
 
@@ -381,5 +443,66 @@ export function computeDarkWindowPeak(
     priceUsd: best.close,
     driftBps: round(computeDriftBps(best.close, refCloseUsd), 2),
     ts: best.ts,
+  };
+}
+
+export interface LivePoolQuote {
+  priceUsd: number;
+  reserveUsd: number | null;
+}
+
+/**
+ * Strictly resolves a CoinGecko G1 (OnchainSimpleTokenPrice) message to a tracked pool ONLY when
+ * the message's pool address (`pa`) matches an actively tracked pool. Never falls back by token
+ * mint (`ta`), preventing another pool's TVL from overwriting our tracked pool's reserve.
+ */
+export function matchG1TrackedPool<T>(
+  poolsByAddr: ReadonlyMap<string, T>,
+  poolAddress: unknown
+): T | undefined {
+  if (typeof poolAddress !== 'string' || poolAddress.length === 0) return undefined;
+  return poolsByAddr.get(poolAddress);
+}
+
+/**
+ * Overlays live WebSocket quotes onto a StripRow while keeping derived fields
+ * (latestDriftBps, costToMove1PctUsd, primaryDriftBps, liveDispersionBps) strictly in sync.
+ */
+export function overlayLiveQuotesOnStripRow(
+  row: StripRow,
+  getQuote: (poolAddress: string) => LivePoolQuote | undefined
+): StripRow {
+  let updated = false;
+  const issuers = row.issuers.map((iss) => {
+    const live = getQuote(iss.poolAddress);
+    if (!live || !Number.isFinite(live.priceUsd) || live.priceUsd <= 0) return iss;
+    updated = true;
+    const nextReserveUsd =
+      live.reserveUsd !== null && Number.isFinite(live.reserveUsd) && live.reserveUsd > 0
+        ? Math.round(live.reserveUsd)
+        : iss.reserveUsd;
+    return {
+      ...iss,
+      latestPriceUsd: round(live.priceUsd, 4),
+      latestDriftBps: round(computeDriftBps(live.priceUsd, row.refCloseUsd), 2),
+      reserveUsd: nextReserveUsd,
+      costToMove1PctUsd: computeCostToMove1PctUsd(nextReserveUsd),
+    };
+  });
+
+  if (!updated) return row;
+
+  const prices = issuers
+    .map((i) => i.latestPriceUsd)
+    .filter((p): p is number => p !== null && p > 0);
+  const liveDispersionBps =
+    prices.length >= 2 ? round(computeDispersionBps(prices, row.refCloseUsd) ?? 0, 2) : null;
+
+  return {
+    ...row,
+    issuers,
+    primaryDriftBps: issuers[0]?.latestDriftBps ?? row.primaryDriftBps,
+    costToMove1PctUsd: issuers[0]?.costToMove1PctUsd ?? row.costToMove1PctUsd,
+    liveDispersionBps,
   };
 }

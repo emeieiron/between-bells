@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { getMarketClockState, type StatusResponse } from '@between-bells/shared';
-import { buildReplicationNotebook } from '@between-bells/analytics';
+import { buildReplicationNotebook, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
 import { D1Store } from './d1-store.js';
 import { WorkerMetricsService, type LiveQuoteSnapshot } from './metrics-service.js';
 import { runCronIngestion } from './cron-ingestor.js';
@@ -109,36 +109,9 @@ app.get('/api/v1/sessions/:sessionId/strip', async (c) => {
 
   if (summary.status === 'live') {
     const doStatus = await getDoStatus(c.env);
-    rows = rows.map((row) => {
-      let updated = false;
-      const issuers = row.issuers.map((iss) => {
-        const live = doStatus.quotes[iss.poolAddress];
-        if (!live || !Number.isFinite(live.priceUsd) || live.priceUsd <= 0) return iss;
-        updated = true;
-        const driftBps =
-          Math.round(((live.priceUsd - row.refCloseUsd) / row.refCloseUsd) * 10_000 * 100) / 100;
-        return {
-          ...iss,
-          latestPriceUsd: Math.round(live.priceUsd * 10000) / 10000,
-          latestDriftBps: driftBps,
-          reserveUsd: live.reserveUsd !== null ? Math.round(live.reserveUsd) : iss.reserveUsd,
-        };
-      });
-      if (!updated) return row;
-      const px = issuers
-        .map((i) => i.latestPriceUsd)
-        .filter((p): p is number => p !== null && p > 0);
-      const liveDispersionBps =
-        px.length >= 2
-          ? Math.round(((Math.max(...px) - Math.min(...px)) / row.refCloseUsd) * 10_000 * 100) / 100
-          : null;
-      return {
-        ...row,
-        issuers,
-        primaryDriftBps: issuers[0]?.latestDriftBps ?? row.primaryDriftBps,
-        liveDispersionBps,
-      };
-    });
+    rows = rows.map((row) =>
+      overlayLiveQuotesOnStripRow(row, (poolAddress) => doStatus.quotes[poolAddress])
+    );
   }
 
   return c.json({ session: summary, rows });
@@ -158,6 +131,13 @@ app.get('/api/v1/sessions/:sessionId/tickers/:ticker', async (c) => {
   });
   if (!dossier) {
     return c.json({ error: `Dossier for ${ticker} in session ${sessionId} not found` }, 404);
+  }
+  if (dossier.session.status === 'live') {
+    const doStatus = await getDoStatus(c.env);
+    dossier.stripRow = overlayLiveQuotesOnStripRow(
+      dossier.stripRow,
+      (poolAddress) => doStatus.quotes[poolAddress]
+    );
   }
   return c.json(dossier);
 });

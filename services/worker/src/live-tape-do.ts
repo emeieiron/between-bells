@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { getMarketClockState, type SseEvent, type SwapPrint } from '@between-bells/shared';
-import { computeDriftBps } from '@between-bells/analytics';
+import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
 import { D1Store, type DbPool } from './d1-store.js';
 import type { LiveQuoteSnapshot } from './metrics-service.js';
 
@@ -337,13 +337,14 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
 
     if (msg.c === 'G1' && typeof msg.ta === 'string') {
       this.wsMsgCountSinceFlush += 1;
-      const pool =
-        (typeof msg.pa === 'string' ? this.poolsByAddr.get(msg.pa) : undefined) ??
-        this.poolsByMint.get(msg.ta);
+      // Only accept G1 ticks whose pool address strictly matches one of our tracked pools.
+      // Note: CoinGecko G1 `msg.r` reports token-wide aggregate liquidity across ALL Solana pools
+      // (e.g. $1.96M for SPYx vs $213K in our tracked pool), so never overwrite single-pool
+      // reserveUsd from G1 — authoritative pool TVL comes from 1-minute /pools/multi snapshots.
+      const pool = matchG1TrackedPool(this.poolsByAddr, msg.pa);
       if (!pool) return;
 
       const priceUsd = Number(msg.p);
-      const reserveUsd = Number.isFinite(Number(msg.r)) && Number(msg.r) > 0 ? Number(msg.r) : null;
       const rawT = Number(msg.t);
       const ts = Number.isFinite(rawT)
         ? rawT > 1e12
@@ -358,7 +359,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         ticker: pool.ticker,
         issuer: pool.issuer,
         priceUsd,
-        reserveUsd: reserveUsd ?? prev?.reserveUsd ?? null,
+        reserveUsd: prev?.reserveUsd ?? null,
         ts,
       });
 
@@ -371,7 +372,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         issuer: pool.issuer,
         priceUsd,
         driftBps,
-        reserveUsd: reserveUsd ?? prev?.reserveUsd ?? null,
+        reserveUsd: prev?.reserveUsd ?? null,
         ts,
       });
     }

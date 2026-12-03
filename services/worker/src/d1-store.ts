@@ -340,17 +340,23 @@ export class D1Store {
   public async getAllSwapPrintsInRange(
     startTs: number,
     endTs: number,
-    limit = 2000
+    perPoolLimit = 400
   ): Promise<SwapPrint[]> {
     const res = await this.db
       .prepare(
         `SELECT tx_hash, pool_address, ts, side, price_usd, volume_usd,
                 token_amount, maker_address, drift_bps, source
-         FROM swap_prints
-         WHERE ts >= ? AND ts <= ?
-         ORDER BY ts DESC LIMIT ?`
+         FROM (
+           SELECT tx_hash, pool_address, ts, side, price_usd, volume_usd,
+                  token_amount, maker_address, drift_bps, source,
+                  ROW_NUMBER() OVER (PARTITION BY pool_address ORDER BY ts DESC) AS rn
+           FROM swap_prints
+           WHERE ts >= ? AND ts <= ?
+         )
+         WHERE rn <= ?
+         ORDER BY ts DESC`
       )
-      .bind(startTs, endTs, limit)
+      .bind(startTs, endTs, perPoolLimit)
       .all<{
         tx_hash: string;
         pool_address: string;

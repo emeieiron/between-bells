@@ -168,11 +168,20 @@ export function App() {
               changed = true;
               const driftBps =
                 Math.round(((ev.priceUsd - row.refCloseUsd) / row.refCloseUsd) * 10_000 * 100) / 100;
+              const nextReserveUsd =
+                ev.reserveUsd !== null && Number.isFinite(ev.reserveUsd) && ev.reserveUsd > 0
+                  ? Math.round(ev.reserveUsd)
+                  : iss.reserveUsd;
+              const nextCostToMove1Pct =
+                nextReserveUsd !== null && nextReserveUsd > 0
+                  ? Math.round((0.01 / 0.99) * 0.5 * nextReserveUsd)
+                  : iss.costToMove1PctUsd;
               return {
                 ...iss,
                 latestPriceUsd: Math.round(ev.priceUsd * 10000) / 10000,
                 latestDriftBps: driftBps,
-                reserveUsd: ev.reserveUsd !== null ? Math.round(ev.reserveUsd) : iss.reserveUsd,
+                reserveUsd: nextReserveUsd,
+                costToMove1PctUsd: nextCostToMove1Pct,
               };
             });
             if (!changed) return row;
@@ -188,6 +197,7 @@ export function App() {
               ...row,
               issuers,
               primaryDriftBps: issuers[0]?.latestDriftBps ?? row.primaryDriftBps,
+              costToMove1PctUsd: issuers[0]?.costToMove1PctUsd ?? row.costToMove1PctUsd,
               liveDispersionBps: liveDisp,
               peakDispersionBps:
                 liveDisp !== null && (row.peakDispersionBps === null || liveDisp > row.peakDispersionBps)

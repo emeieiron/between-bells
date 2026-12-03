@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import type { SseEvent, SwapPrint } from '@between-bells/shared';
-import { computeDriftBps } from '@between-bells/analytics';
+import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
 import type { ServerConfig } from '../config.js';
 import type { BetweenBellsDb, DbPool } from '../db/database.js';
 
@@ -301,15 +301,15 @@ export class CoinGeckoWsIngestor {
 
     // Channel G1: OnchainSimpleTokenPrice
     // Verified live payload: { c:"G1", m, n:"solana", p, pa, pp, r, t (sec!), ta, tr, v }
+    // Note: G1 `msg.r` is token-wide aggregate liquidity across all pools, NOT single-pool TVL,
+    // so never overwrite pool reserveUsd from G1 (authoritative pool TVL comes from /pools/multi).
     if (msg.c === 'G1' && typeof msg.ta === 'string') {
       this.db.recordTelemetry('ws', 1, 0.1, 0);
-      const pool =
-        (typeof msg.pa === 'string' ? this.poolsByAddr.get(msg.pa) : undefined) ??
-        this.poolsByMint.get(msg.ta);
+      // Only accept G1 ticks whose pool address strictly matches one of our tracked pools
+      const pool = matchG1TrackedPool(this.poolsByAddr, msg.pa);
       if (!pool) return;
 
       const priceUsd = Number(msg.p);
-      const reserveUsd = Number.isFinite(Number(msg.r)) && Number(msg.r) > 0 ? Number(msg.r) : null;
       const rawT = Number(msg.t);
       const ts = Number.isFinite(rawT)
         ? rawT > 1e12
@@ -325,7 +325,7 @@ export class CoinGeckoWsIngestor {
         ticker: pool.ticker,
         issuer: pool.issuer,
         priceUsd,
-        reserveUsd: reserveUsd ?? existing?.reserveUsd ?? null,
+        reserveUsd: existing?.reserveUsd ?? null,
         ts,
       });
 
@@ -338,7 +338,7 @@ export class CoinGeckoWsIngestor {
         issuer: pool.issuer,
         priceUsd,
         driftBps,
-        reserveUsd: reserveUsd ?? existing?.reserveUsd ?? null,
+        reserveUsd: existing?.reserveUsd ?? null,
         ts,
       });
     }

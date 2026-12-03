@@ -25,6 +25,7 @@ import {
   computeModelBandBps,
   computePreOpenPrice,
   decomposeOpeningSettlement,
+  filterMeaningfulCandles,
   mean,
   median,
   round,
@@ -74,7 +75,7 @@ export class WorkerMetricsService {
       this.store.getAllOhlcvInRange('5m', session.close_ts - 3600, seriesEndTs),
       this.store.getAllSnapshotsInRange(session.close_ts, session.open_ts),
       this.store.getAllWeekdayBaselineReserves(session.close_ts - 14 * 86_400),
-      this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 2000),
+      this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 400),
     ]);
 
     const candlesByPool = new Map<string, OhlcvCandle[]>();
@@ -122,10 +123,16 @@ export class WorkerMetricsService {
 
         candlesByIssuer.set(pool.issuer, candles);
 
+        // Strictly c.ts < session.open_ts so the 09:30-09:35 ET post-open bar never leaks into off-hours
         const offHoursCandles = candles.filter(
-          (c) => c.ts >= session.close_ts && c.ts <= session.open_ts
+          (c) => c.ts >= session.close_ts && c.ts < session.open_ts
         );
-        for (const c of offHoursCandles) {
+        const sessionVol = offHoursCandles.reduce((acc, c) => acc + c.volumeUsd, 0);
+        totalVolumeUsd += sessionVol;
+
+        // Exclude zero-volume ghost candles and sub-$25 dust candles from price/dispersion/peak metrics
+        const meaningfulOffHours = filterMeaningfulCandles(offHoursCandles);
+        for (const c of meaningfulOffHours) {
           let mapAtTs = alignedCloseByTs.get(c.ts);
           if (!mapAtTs) {
             mapAtTs = new Map();
@@ -134,20 +141,17 @@ export class WorkerMetricsService {
           mapAtTs.set(pool.issuer, c.close);
         }
 
-        const sessionVol = offHoursCandles.reduce((acc, c) => acc + c.volumeUsd, 0);
-        totalVolumeUsd += sessionVol;
-
         const darkPeak = computeDarkWindowPeak(
-          offHoursCandles,
+          meaningfulOffHours,
           ref.close_usd,
           session.dark_start_ts,
           session.dark_end_ts
         );
-        const preOpenPrice = computePreOpenPrice(offHoursCandles, session.open_ts, 1800);
+        const preOpenPrice = computePreOpenPrice(meaningfulOffHours, session.open_ts, 1800);
 
         const liveQuote = !isSettled ? liveQuotes?.[pool.pool_address] : undefined;
         const latestSnap = latestSnaps.get(pool.pool_address);
-        const latestCandle = offHoursCandles[offHoursCandles.length - 1];
+        const latestCandle = meaningfulOffHours[meaningfulOffHours.length - 1];
 
         const latestPriceUsd = isSettled
           ? (preOpenPrice ?? latestCandle?.close ?? null)
@@ -222,8 +226,8 @@ export class WorkerMetricsService {
 
       const primary = issuerSummaries[0];
       const primaryCandles = candlesByIssuer.get(primary.issuer) ?? [];
-      const primaryOffHours = primaryCandles.filter(
-        (c) => c.ts >= session.close_ts && c.ts <= session.open_ts
+      const primaryOffHours = filterMeaningfulCandles(
+        primaryCandles.filter((c) => c.ts >= session.close_ts && c.ts < session.open_ts)
       );
 
       const evalTs = isSettled ? session.open_ts : Math.min(nowTs, session.open_ts);
@@ -463,7 +467,9 @@ export class WorkerMetricsService {
 
     pools.forEach((pool, idx) => {
       const map = new Map<number, { close: number; volumeUsd: number }>();
-      for (const c of candleBatches[idx]) {
+      // Exclude zero-volume ghost candles and penny dust prints from chart series & dispersion
+      const meaningful = filterMeaningfulCandles(candleBatches[idx]);
+      for (const c of meaningful) {
         tsSet.add(c.ts);
         map.set(c.ts, { close: c.close, volumeUsd: c.volumeUsd });
       }

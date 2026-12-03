@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import { getMarketClockState, type StatusResponse } from '@between-bells/shared';
-import { buildReplicationNotebook } from '@between-bells/analytics';
+import { buildReplicationNotebook, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
 import type { ServerConfig } from '../config.js';
 import type { BetweenBellsDb } from '../db/database.js';
 import type { CoinGeckoWsIngestor } from '../coingecko/ws-ingestor.js';
@@ -83,37 +83,9 @@ export function createApiApp(deps: ApiDeps): Hono {
 
     // Overlay real-time WS quotes onto live sessions so strip is sub-second fresh
     if (summary.status === 'live') {
-      rows = rows.map((row) => {
-        let updated = false;
-        const issuers = row.issuers.map((iss) => {
-          const live = wsIngestor.liveQuotes.get(iss.poolAddress);
-          if (!live || !Number.isFinite(live.priceUsd) || live.priceUsd <= 0) return iss;
-          updated = true;
-          const driftBps =
-            Math.round(((live.priceUsd - row.refCloseUsd) / row.refCloseUsd) * 10_000 * 100) / 100;
-          return {
-            ...iss,
-            latestPriceUsd: Math.round(live.priceUsd * 10000) / 10000,
-            latestDriftBps: driftBps,
-            reserveUsd: live.reserveUsd !== null ? Math.round(live.reserveUsd) : iss.reserveUsd,
-          };
-        });
-        if (!updated) return row;
-        const prices = issuers
-          .map((i) => i.latestPriceUsd)
-          .filter((p): p is number => p !== null && p > 0);
-        const liveDispersionBps =
-          prices.length >= 2
-            ? Math.round(((Math.max(...prices) - Math.min(...prices)) / row.refCloseUsd) * 10_000 * 100) /
-              100
-            : null;
-        return {
-          ...row,
-          issuers,
-          primaryDriftBps: issuers[0]?.latestDriftBps ?? row.primaryDriftBps,
-          liveDispersionBps,
-        };
-      });
+      rows = rows.map((row) =>
+        overlayLiveQuotesOnStripRow(row, (poolAddress) => wsIngestor.liveQuotes.get(poolAddress))
+      );
     }
 
     return c.json({ session: summary, rows });
@@ -132,6 +104,11 @@ export function createApiApp(deps: ApiDeps): Hono {
     });
     if (!dossier) {
       return c.json({ error: `Dossier for ${ticker} in session ${sessionId} not found` }, 404);
+    }
+    if (dossier.session.status === 'live') {
+      dossier.stripRow = overlayLiveQuotesOnStripRow(dossier.stripRow, (poolAddress) =>
+        wsIngestor.liveQuotes.get(poolAddress)
+      );
     }
     return c.json(dossier);
   });

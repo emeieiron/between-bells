@@ -24,6 +24,7 @@ import {
   computeModelBandBps,
   computePreOpenPrice,
   decomposeOpeningSettlement,
+  filterMeaningfulCandles,
   mean,
   median,
   round,
@@ -83,10 +84,16 @@ export class MetricsEngine {
         );
         candlesByIssuer.set(pool.issuer, candles);
 
+        // Strictly c.ts < session.open_ts so the 09:30-09:35 ET post-open bar never leaks into off-hours
         const offHoursCandles = candles.filter(
-          (c) => c.ts >= session.close_ts && c.ts <= session.open_ts
+          (c) => c.ts >= session.close_ts && c.ts < session.open_ts
         );
-        for (const c of offHoursCandles) {
+        const sessionVol = offHoursCandles.reduce((acc, c) => acc + c.volumeUsd, 0);
+        totalVolumeUsd += sessionVol;
+
+        // Exclude zero-volume ghost candles and sub-$25 dust candles from price/dispersion/peak metrics
+        const meaningfulOffHours = filterMeaningfulCandles(offHoursCandles);
+        for (const c of meaningfulOffHours) {
           let mapAtTs = alignedCloseByTs.get(c.ts);
           if (!mapAtTs) {
             mapAtTs = new Map();
@@ -95,20 +102,17 @@ export class MetricsEngine {
           mapAtTs.set(pool.issuer, c.close);
         }
 
-        const sessionVol = offHoursCandles.reduce((acc, c) => acc + c.volumeUsd, 0);
-        totalVolumeUsd += sessionVol;
-
         const darkPeak = computeDarkWindowPeak(
-          offHoursCandles,
+          meaningfulOffHours,
           ref.close_usd,
           session.dark_start_ts,
           session.dark_end_ts
         );
-        const preOpenPrice = computePreOpenPrice(offHoursCandles, session.open_ts, 1800);
+        const preOpenPrice = computePreOpenPrice(meaningfulOffHours, session.open_ts, 1800);
 
         const liveQuote = !isSettled && this.getLiveQuote ? this.getLiveQuote(pool.pool_address) : undefined;
         const latestSnap = this.db.getLatestSnapshot(pool.pool_address);
-        const latestCandle = offHoursCandles[offHoursCandles.length - 1];
+        const latestCandle = meaningfulOffHours[meaningfulOffHours.length - 1];
 
         const latestPriceUsd = isSettled
           ? (preOpenPrice ?? latestCandle?.close ?? null)
@@ -218,8 +222,8 @@ export class MetricsEngine {
       // Primary issuer (deepest / xstocks first) drives ticker headline decomposition
       const primary = issuerSummaries[0];
       const primaryCandles = candlesByIssuer.get(primary.issuer) ?? [];
-      const primaryOffHours = primaryCandles.filter(
-        (c) => c.ts >= session.close_ts && c.ts <= session.open_ts
+      const primaryOffHours = filterMeaningfulCandles(
+        primaryCandles.filter((c) => c.ts >= session.close_ts && c.ts < session.open_ts)
       );
 
       // Expected ±1σ band at end of session (or current elapsed time if live)
@@ -457,7 +461,10 @@ export class MetricsEngine {
     const candlesMap = new Map<string, Map<number, { close: number; volumeUsd: number }>>();
 
     for (const pool of pools) {
-      const candles = this.db.getOhlcv(pool.pool_address, '5m', startTs, endTs);
+      // Exclude zero-volume ghost candles and penny dust prints from chart series & dispersion
+      const candles = filterMeaningfulCandles(
+        this.db.getOhlcv(pool.pool_address, '5m', startTs, endTs)
+      );
       const map = new Map<number, { close: number; volumeUsd: number }>();
       for (const c of candles) {
         tsSet.add(c.ts);

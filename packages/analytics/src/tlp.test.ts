@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import type { OhlcvCandle, StripRow } from '@between-bells/shared';
 import {
   computeAnnualizedVolatility,
   computeConvergenceMinutes,
   computeCostToMove1PctUsd,
+  computeDarkWindowPeak,
   computeDispersionBps,
   computeDriftBps,
   computeEmpiricalImpactBpsPer10k,
   computeFragilityRatio,
   computeModelBandBps,
+  computePreOpenPrice,
   decomposeOpeningSettlement,
   estimateConstantProductSlippageBps,
+  filterMeaningfulCandles,
+  matchG1TrackedPool,
+  overlayLiveQuotesOnStripRow,
 } from './tlp.js';
 
 describe('Between Bells Analytics Engine (TLP)', () => {
@@ -101,23 +107,26 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     expect(computeConvergenceMinutes({ candles, officialOpenUsd: 100, openTs, toleranceBps: 25 })).toBe(15);
   });
 
-  it('computes reserve fragility, standardized AMM impact, and empirical swap impact', () => {
+  it('computes reserve fragility, standardized AMM impact, and signed Kyle lambda', () => {
     expect(computeFragilityRatio(2_000_000, 800_000)).toBe(2.5);
     expect(computeFragilityRatio(null, 800_000)).toBeNull();
     expect(computeCostToMove1PctUsd(1_000_000)).toBe(5051);
     expect(estimateConstantProductSlippageBps(5050.5, 1_000_000, 25)).toBeCloseTo(125, 0);
 
+    // Known signed Kyle's lambda = 10 bps per $10k across >= 6 meaningful swaps
     const prints = [
-      { ts: 1000, priceUsd: 100.0, volumeUsd: 5000 },
-      { ts: 1060, priceUsd: 100.05, volumeUsd: 5000 }, // 5 bps on $5k -> 10 bps/$10k
-      { ts: 1120, priceUsd: 100.15, volumeUsd: 10000 }, // ~10 bps on $10k -> 10 bps/$10k
-      { ts: 1180, priceUsd: 100.05, volumeUsd: 10000 }, // ~10 bps on $10k -> 10 bps/$10k
-      { ts: 1240, priceUsd: 100.15, volumeUsd: 10000 }, // ~10 bps on $10k -> 10 bps/$10k
+      { ts: 1000, side: 'buy' as const, priceUsd: 100.0, volumeUsd: 2000 },
+      { ts: 1030, side: 'buy' as const, priceUsd: 100.05, volumeUsd: 5000 }, // +5 bps on +$5k buy
+      { ts: 1060, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 }, // +10 bps on +$10k buy
+      { ts: 1090, side: 'sell' as const, priceUsd: 100.05, volumeUsd: 10000 }, // -10 bps on -$10k sell
+      { ts: 1120, side: 'buy' as const, priceUsd: 100.15, volumeUsd: 10000 }, // +10 bps on +$10k buy
+      { ts: 1150, side: 'sell' as const, priceUsd: 100.1, volumeUsd: 5000 }, // -5 bps on -$5k sell
+      { ts: 1180, side: 'buy' as const, priceUsd: 100.2, volumeUsd: 10000 }, // +10 bps on +$10k buy
     ];
     const imp = computeEmpiricalImpactBpsPer10k(prints);
     expect(imp).not.toBeNull();
-    expect(imp!).toBeGreaterThan(8);
-    expect(imp!).toBeLessThan(12);
+    expect(imp!).toBeGreaterThan(9);
+    expect(imp!).toBeLessThan(11);
   });
 
   it('computes plausible annualized volatility from daily closes', () => {
@@ -125,5 +134,176 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     const vol = computeAnnualizedVolatility(closes);
     expect(vol).toBeGreaterThan(0.15);
     expect(vol).toBeLessThan(0.6);
+  });
+
+  // =========================================================================
+  // Regression Tests for the 4 Microstructure / Data Integrity Bugs
+  // =========================================================================
+
+  it('Bug 1 regression: computePreOpenPrice strictly excludes the post-open 09:30 ET (ts === openTs) bar', () => {
+    // Reproduces 2026-11-27 Black Friday META:
+    // Close = $628.96, Open = $630.83 (+30 bps).
+    // Real pre-open 14:25Z candle = $631.07 (vol $6,394).
+    // Post-open 14:30Z candle (ts === openTs) spiked to $640.83 (vol $39,908).
+    const openTs = 1_796_049_000; // 2026-11-30T14:30:00Z
+    const candles: OhlcvCandle[] = [
+      { poolAddress: 'meta', timeframe: '5m', ts: openTs - 600, open: 630.8, high: 631.2, low: 630.5, close: 630.9, volumeUsd: 2100 },
+      { poolAddress: 'meta', timeframe: '5m', ts: openTs - 300, open: 630.9, high: 631.3, low: 630.8, close: 631.07, volumeUsd: 6394 },
+      { poolAddress: 'meta', timeframe: '5m', ts: openTs, open: 631.07, high: 641.2, low: 630.83, close: 640.83, volumeUsd: 39908 },
+    ];
+
+    const preOpen = computePreOpenPrice(candles, openTs, 1800);
+    expect(preOpen).not.toBeNull();
+    expect(preOpen!).toBeCloseTo(631.03, 1);
+    expect(preOpen!).toBeLessThan(632); // MUST NOT be pulled to $639.08 by the 14:30Z bar
+
+    const dec = decomposeOpeningSettlement({
+      refCloseUsd: 628.96,
+      preOpenSolUsd: preOpen!,
+      officialOpenUsd: 630.83,
+    });
+    expect(dec.verdict).toBe('PRICE_DISCOVERY');
+    expect(dec.realizedTlpBps).toBeLessThan(10); // MUST NOT fabricate a 131 bps MIRAGE_REVERSAL
+  });
+
+  it('Bug 2 regression: small $250 retail spread bounces and multi-minute drift do not explode Observed Impact', () => {
+    // Reproduces the NVDA/TSLA/GOOGL/META failure where $250 swaps 10 minutes apart with ±12 bps bounce
+    // previously exploded into ~480 bps/$10k noise.
+    const noisyRetailPrints = [
+      { ts: 1000, side: 'buy' as const, priceUsd: 200.0, volumeUsd: 260 },
+      { ts: 1600, side: 'sell' as const, priceUsd: 200.24, volumeUsd: 255 }, // +12 bps bounce, 10m gap
+      { ts: 2200, side: 'buy' as const, priceUsd: 200.0, volumeUsd: 270 },
+      { ts: 2800, side: 'sell' as const, priceUsd: 200.25, volumeUsd: 250 },
+      { ts: 3400, side: 'buy' as const, priceUsd: 200.01, volumeUsd: 290 },
+      { ts: 4000, side: 'sell' as const, priceUsd: 200.26, volumeUsd: 260 },
+      { ts: 4600, side: 'buy' as const, priceUsd: 200.02, volumeUsd: 275 },
+    ];
+    expect(computeEmpiricalImpactBpsPer10k(noisyRetailPrints)).toBeNull();
+
+    // Even with >= $1,000 prints, pure random/arb mean-reversion (buys on dips, sells on spikes) returns null
+    const meanRevertingArbPrints = [
+      { ts: 1000, side: 'buy' as const, priceUsd: 200.0, volumeUsd: 2000 },
+      { ts: 1030, side: 'buy' as const, priceUsd: 199.8, volumeUsd: 2500 },
+      { ts: 1060, side: 'sell' as const, priceUsd: 200.1, volumeUsd: 2500 },
+      { ts: 1090, side: 'buy' as const, priceUsd: 199.85, volumeUsd: 2000 },
+      { ts: 1120, side: 'sell' as const, priceUsd: 200.15, volumeUsd: 3000 },
+      { ts: 1150, side: 'buy' as const, priceUsd: 199.9, volumeUsd: 2000 },
+      { ts: 1180, side: 'sell' as const, priceUsd: 200.2, volumeUsd: 2500 },
+    ];
+    expect(computeEmpiricalImpactBpsPer10k(meanRevertingArbPrints)).toBeNull();
+  });
+
+  it('Bug 3 regression: G1 strictly matches tracked pool address and live overlay recomputes 1% Impact Floor', () => {
+    // Part A: G1 message for a different SPYx pool ($1.96M TVL) must NOT match our tracked $213K pool
+    const trackedPoolAddr = 'SPY_TRACKED_213K_POOL';
+    const otherTopTvlPoolAddr = 'SPY_OTHER_1960K_POOL';
+    const poolsByAddr = new Map([[trackedPoolAddr, { pool_address: trackedPoolAddr, ticker: 'SPY' }]]);
+
+    expect(matchG1TrackedPool(poolsByAddr, otherTopTvlPoolAddr)).toBeUndefined();
+    expect(matchG1TrackedPool(poolsByAddr, undefined)).toBeUndefined();
+    expect(matchG1TrackedPool(poolsByAddr, trackedPoolAddr)?.pool_address).toBe(trackedPoolAddr);
+
+    // Part B: Overlaying a live reserve update on a StripRow MUST recompute both issuer & row costToMove1PctUsd
+    const baseRow: StripRow = {
+      sessionId: '2026-12-02',
+      ticker: 'SPY',
+      name: 'SPDR S&P 500 ETF',
+      exchange: 'NYSE Arca',
+      category: 'ETF',
+      refCloseUsd: 600,
+      officialOpenUsd: null,
+      officialGapBps: null,
+      volatility30dAnn: 0.16,
+      expectedBandBps: 75,
+      issuers: [
+        {
+          issuer: 'xstocks',
+          tokenSymbol: 'SPYx',
+          poolAddress: trackedPoolAddr,
+          mintAddress: 'mint-spy',
+          dexId: 'raydium-clmm',
+          quoteSymbol: 'USDC',
+          latestPriceUsd: 600.5,
+          latestDriftBps: 8.33,
+          darkPeakPriceUsd: null,
+          darkPeakDriftBps: null,
+          preOpenPriceUsd: null,
+          preOpenDriftBps: null,
+          reserveUsd: 213_225,
+          weekdayMedianReserveUsd: null,
+          offHoursMedianReserveUsd: 213_225,
+          fragilityRatio: null,
+          sessionVolumeUsd: 45_000,
+          tradeCount: 12,
+          empiricalImpactBpsPer10k: null,
+          costToMove1PctUsd: computeCostToMove1PctUsd(213_225), // 1077
+          top10HolderPct: null,
+          holderCount: null,
+        },
+      ],
+      isDualIssuer: false,
+      primaryDriftBps: 8.33,
+      darkPeakDriftBps: null,
+      liveDispersionBps: null,
+      peakDispersionBps: null,
+      realizedTlpBps: null,
+      snapBackTotalBps: null,
+      discoverySharePct: null,
+      convergenceMinutes: null,
+      modelBandBreachPct: 0,
+      totalVolumeUsd: 45_000,
+      fragilityRatio: null,
+      costToMove1PctUsd: computeCostToMove1PctUsd(213_225), // 1077
+      empiricalImpactBpsPer10k: null,
+      verdict: 'LIVE',
+    };
+
+    // Part B: Price-only WS quote (reserveUsd: null, as G1/G2 now emit so token-wide TVL never contaminates)
+    // preserves tracked single-pool reserveUsd and costToMove1PctUsd.
+    const priceOnly = overlayLiveQuotesOnStripRow(baseRow, (addr) =>
+      addr === trackedPoolAddr ? { priceUsd: 601.2, reserveUsd: null } : undefined
+    );
+    expect(priceOnly.issuers[0].reserveUsd).toBe(213_225);
+    expect(priceOnly.issuers[0].costToMove1PctUsd).toBe(computeCostToMove1PctUsd(213_225)); // 1077
+    expect(priceOnly.costToMove1PctUsd).toBe(computeCostToMove1PctUsd(213_225)); // 1077
+    expect(priceOnly.primaryDriftBps).toBeCloseTo(20, 1);
+
+    // Part C: Overlaying a live single-pool reserve update on a StripRow MUST recompute both issuer & row costToMove1PctUsd
+    const updated = overlayLiveQuotesOnStripRow(baseRow, (addr) =>
+      addr === trackedPoolAddr ? { priceUsd: 601.2, reserveUsd: 420_000 } : undefined
+    );
+
+    expect(updated.issuers[0].reserveUsd).toBe(420_000);
+    expect(updated.issuers[0].costToMove1PctUsd).toBe(computeCostToMove1PctUsd(420_000)); // 2121
+    expect(updated.costToMove1PctUsd).toBe(computeCostToMove1PctUsd(420_000)); // MUST match issuer reserve!
+    expect(updated.primaryDriftBps).toBeCloseTo(20, 1);
+  });
+
+  it('Bug 4 regression: zero-volume ghost candles and penny dust candles are excluded from peaks and filters', () => {
+    // Reproduces 2026-11-27 Backpack META dust candle: $605.18 (-378 bps) on $0.01755 volume (and vol=0 ghost)
+    const darkStart = 1_795_800_000;
+    const darkEnd = 1_795_900_000;
+    const candles: OhlcvCandle[] = [
+      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 300, open: 629, high: 629.5, low: 628.8, close: 629.2, volumeUsd: 1200 },
+      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 600, open: 605.18, high: 605.18, low: 605.18, close: 605.18, volumeUsd: 0.01755 },
+      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 900, open: 601.0, high: 601.0, low: 601.0, close: 601.0, volumeUsd: 0 },
+      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 1200, open: 629.2, high: 630.4, low: 629.1, close: 630.2, volumeUsd: 850 },
+    ];
+
+    const filtered = filterMeaningfulCandles(candles);
+    expect(filtered).toHaveLength(2);
+    expect(filtered.every((c) => c.volumeUsd >= 25)).toBe(true);
+
+    // Pure zero-volume ghost candles must return empty (never treated as traded prices)
+    expect(
+      filterMeaningfulCandles([
+        { poolAddress: 'ghost', timeframe: '5m', ts: darkStart, open: 500, high: 500, low: 500, close: 500, volumeUsd: 0 },
+      ])
+    ).toHaveLength(0);
+
+    const peak = computeDarkWindowPeak(candles, 628.96, darkStart, darkEnd);
+    expect(peak).not.toBeNull();
+    expect(peak!.priceUsd).toBe(630.2); // Real $850 trade (+19.7 bps), NOT the $0.0175 dust spike at $605.18 (-378 bps)
+    expect(Math.abs(peak!.driftBps)).toBeLessThan(30);
   });
 });
