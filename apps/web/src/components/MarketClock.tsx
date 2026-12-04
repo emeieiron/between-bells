@@ -73,10 +73,18 @@ export function MarketClock({
           <button
             type="button"
             onClick={onGoHome}
-            className="row-trigger font-serif-editorial text-sm sm:text-base font-bold tracking-tight whitespace-nowrap cursor-pointer bg-transparent border-0 p-0"
+            className="row-trigger inline-flex items-center gap-2 font-serif-editorial text-sm sm:text-base font-bold tracking-tight whitespace-nowrap cursor-pointer bg-transparent border-0 p-0"
             style={{ color: 'var(--ink)' }}
           >
-            BETWEEN BELLS
+            <img
+              src="/favicon.svg"
+              alt=""
+              width={22}
+              height={22}
+              className="h-[22px] w-[22px] rounded-[5px] shrink-0 border"
+              style={{ borderColor: 'var(--rule)' }}
+            />
+            <span>BETWEEN BELLS</span>
           </button>
           <span className="hidden xs:inline sm:inline" style={{ color: 'var(--rule)' }} aria-hidden="true">|</span>
           <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] sm:text-[10.5px] tracking-wide whitespace-nowrap min-w-0">

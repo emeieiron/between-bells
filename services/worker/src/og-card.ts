@@ -68,6 +68,10 @@ const PAL = {
   positive: [26, 127, 75] as Rgb,
   negative: [184, 41, 47] as Rgb,
   darkBand: [236, 233, 226] as Rgb,
+  markBg: [14, 15, 17] as Rgb,
+  markIvory: [245, 241, 230] as Rgb,
+  markRed: [229, 68, 40] as Rgb,
+  markCrease: [181, 47, 26] as Rgb,
 };
 
 class PixelCanvas {
@@ -136,6 +140,119 @@ class PixelCanvas {
         if (ox * ox + oy * oy <= r2) this.setPixel(cx + ox, cy + oy, c);
       }
     }
+  }
+
+  public blendPixel(x: number, y: number, c: Rgb, alpha: number): void {
+    if (alpha <= 0) return;
+    if (alpha >= 1) {
+      this.setPixel(x, y, c);
+      return;
+    }
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || ix >= this.width || iy < 0 || iy >= this.height) return;
+    const off = (iy * this.width + ix) * 3;
+    const inv = 1 - alpha;
+    this.pixels[off] = Math.round(this.pixels[off] * inv + c[0] * alpha);
+    this.pixels[off + 1] = Math.round(this.pixels[off + 1] * inv + c[1] * alpha);
+    this.pixels[off + 2] = Math.round(this.pixels[off + 2] * inv + c[2] * alpha);
+  }
+
+  public fillRoundedRect(x: number, y: number, w: number, h: number, radius: number, c: Rgb): void {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(this.width, Math.ceil(x + w));
+    const y1 = Math.min(this.height, Math.ceil(y + h));
+    const r = Math.min(radius, w / 2, h / 2);
+    const r2 = r * r;
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        // Fast path for interior pixels
+        if (px >= x + r && px < x + w - r && py >= y && py < y + h) {
+          this.setPixel(px, py, c);
+          continue;
+        }
+        if (py >= y + r && py < y + h - r && px >= x && px < x + w) {
+          this.setPixel(px, py, c);
+          continue;
+        }
+        let hits = 0;
+        for (let sy = 0; sy < 3; sy++) {
+          const spy = py + (sy + 0.5) / 3;
+          const cy = Math.min(Math.max(spy, y + r), y + h - r);
+          for (let sx = 0; sx < 3; sx++) {
+            const spx = px + (sx + 0.5) / 3;
+            const cx = Math.min(Math.max(spx, x + r), x + w - r);
+            if ((spx - cx) * (spx - cx) + (spy - cy) * (spy - cy) <= r2) hits++;
+          }
+        }
+        if (hits > 0) this.blendPixel(px, py, c, hits / 9);
+      }
+    }
+  }
+
+  public fillPolygon(pts: ReadonlyArray<readonly [number, number]>, c: Rgb): void {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [px, py] of pts) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    const x0 = Math.max(0, Math.floor(minX));
+    const y0 = Math.max(0, Math.floor(minY));
+    const x1 = Math.min(this.width, Math.ceil(maxX));
+    const y1 = Math.min(this.height, Math.ceil(maxY));
+    const n = pts.length;
+
+    const pointInPoly = (tx: number, ty: number): boolean => {
+      let inside = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = pts[i][0];
+        const yi = pts[i][1];
+        const xj = pts[j][0];
+        const yj = pts[j][1];
+        if (yi > ty !== yj > ty && tx < ((xj - xi) * (ty - yi)) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+
+    // 3x3 supersampled anti-aliasing for razor-sharp diagonal origami folds
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        let hits = 0;
+        for (let sy = 0; sy < 3; sy++) {
+          const spy = py + (sy + 0.5) / 3;
+          for (let sx = 0; sx < 3; sx++) {
+            if (pointInPoly(px + (sx + 0.5) / 3, spy)) hits++;
+          }
+        }
+        if (hits > 0) this.blendPixel(px, py, c, hits / 9);
+      }
+    }
+  }
+
+  public drawBrandMark(x: number, y: number, size: number): void {
+    const s = size / 100;
+    const mapPts = (pts: ReadonlyArray<readonly [number, number]>): Array<[number, number]> =>
+      pts.map(([px, py]) => [x + px * s, y + py * s]);
+
+    this.fillRoundedRect(x, y, size, size, size * 0.22, PAL.markBg);
+    this.fillPolygon(mapPts([[63, 16], [81, 35.5], [50.5, 49]]), PAL.markRed);
+    this.fillPolygon(mapPts([[63, 16], [55, 47], [50.5, 49]]), PAL.markCrease);
+    this.fillPolygon(mapPts([[19, 65], [49, 52.5], [35, 81.5]]), PAL.markRed);
+    this.fillPolygon(mapPts([[39, 16], [63, 16], [49, 52.5], [19, 65]]), PAL.markIvory);
+    this.fillPolygon(mapPts([[51.5, 48.5], [81, 35.5], [62.5, 80], [42.5, 84]]), PAL.markIvory);
+  }
+
+  public measureTextWidth(text: string, scale: number, maxChars = 90): number {
+    const len = Math.min(text.length, maxChars);
+    return len > 0 ? len * 6 * scale - scale : 0;
   }
 
   public drawText(text: string, x: number, y: number, scale: number, c: Rgb, maxChars = 90): void {
@@ -251,19 +368,22 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
   const cv = new PixelCanvas(W, H, PAL.bg);
   const { session, stripRow, series } = dossier;
 
-  // Architectural border & masthead
+  // Architectural border & masthead lockup with Option A brand mark
   cv.strokeRect(24, 24, W - 48, H - 48, PAL.strong, 2);
-  cv.drawText('BETWEEN BELLS', 48, 44, 3, PAL.ink);
-  cv.drawText(`${session.label} | ${session.closeDate} > ${session.openDate}`, 310, 50, 2, PAL.muted, 46);
-  cv.fillRect(48, 78, W - 96, 2, PAL.strong);
+  cv.drawBrandMark(48, 37, 42);
+  cv.drawText('BETWEEN BELLS', 104, 48, 3, PAL.ink);
+  const metaRight = `${session.label} | ${session.closeDate} > ${session.openDate}`;
+  const metaW = cv.measureTextWidth(metaRight, 2, 54);
+  cv.drawText(metaRight, W - 48 - metaW, 51, 2, PAL.muted, 54);
+  cv.fillRect(48, 90, W - 96, 2, PAL.strong);
 
   // Ticker title & reference anchors
-  cv.drawText(`${stripRow.ticker} - ${stripRow.name}`, 48, 96, 3, PAL.ink, 34);
+  cv.drawText(`${stripRow.ticker} - ${stripRow.name}`, 48, 106, 3, PAL.ink, 34);
   const openStr =
     stripRow.officialOpenUsd !== null
       ? `$${stripRow.officialOpenUsd.toFixed(2)} (${fmtBpsShort(stripRow.officialGapBps)})`
       : `LIVE ${fmtBpsShort(stripRow.primaryDriftBps)}`;
-  cv.drawText(`CLOSE $${stripRow.refCloseUsd.toFixed(2)} > ${openStr}`, 48, 128, 2, PAL.muted, 56);
+  cv.drawText(`CLOSE $${stripRow.refCloseUsd.toFixed(2)} > ${openStr}`, 48, 136, 2, PAL.muted, 54);
 
   // Verdict badge top-right
   const vColor =
@@ -276,14 +396,14 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
           : PAL.amber;
   const vText = stripRow.verdict.replace(/_/g, ' ');
   const badgeW = vText.length * 12 + 28;
-  cv.strokeRect(W - 48 - badgeW, 94, badgeW, 34, vColor, 2);
-  cv.drawText(vText, W - 48 - badgeW + 14, 104, 2, vColor);
+  cv.strokeRect(W - 48 - badgeW, 106, badgeW, 34, vColor, 2);
+  cv.drawText(vText, W - 48 - badgeW + 14, 116, 2, vColor);
 
   // Chart box
   const cX = 48;
-  const cY = 160;
+  const cY = 166;
   const cW = W - 96;
-  const cH = 300;
+  const cH = 294;
   cv.fillRect(cX, cY, cW, cH, PAL.card);
   cv.strokeRect(cX, cY, cW, cH, PAL.rule, 1);
 
@@ -369,10 +489,11 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
     }
   }
 
-  // Bottom 4-cell KPI strip
+  // Bottom 4-cell KPI strip (flush left=48, right=W-48)
   const kpiY = 478;
   const kpiH = 96;
-  const kpiW = (W - 96) / 4;
+  const kpiGap = 8;
+  const kpiW = (W - 96 - kpiGap * 3) / 4;
   const primaryJup = stripRow.issuers[0]?.jupiterDepth;
   const kpis = [
     {
@@ -396,14 +517,17 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
     },
   ];
   kpis.forEach((k, idx) => {
-    const x = 48 + idx * kpiW;
-    cv.fillRect(x, kpiY, kpiW - 4, kpiH, PAL.card);
-    cv.strokeRect(x, kpiY, kpiW - 4, kpiH, PAL.rule, 1);
-    cv.drawText(k.label, x + 14, kpiY + 16, 1, PAL.muted, 24);
-    cv.drawText(k.val, x + 14, kpiY + 46, 3, PAL.ink, 14);
+    const x = 48 + idx * (kpiW + kpiGap);
+    cv.fillRect(x, kpiY, kpiW, kpiH, PAL.card);
+    cv.strokeRect(x, kpiY, kpiW, kpiH, PAL.rule, 1);
+    cv.drawText(k.label, x + 16, kpiY + 16, 1, PAL.muted, 24);
+    cv.drawText(k.val, x + 16, kpiY + 46, 3, PAL.ink, 14);
   });
 
-  cv.drawText('SOLANA TOKENIZED EQUITIES | BETWEENBELLS', 48, H - 42, 1, PAL.muted);
+  const domainStr = 'BETWEENBELLS.ONLINE';
+  const domainW = cv.measureTextWidth(domainStr, 1);
+  cv.drawText('SOLANA TOKENIZED EQUITIES | OFF-HOURS MICROSTRUCTURE', 48, H - 42, 1, PAL.muted);
+  cv.drawText(domainStr, W - 48 - domainW, H - 42, 1, PAL.ink);
   return encodeRgbToPng(cv);
 }
 
@@ -416,17 +540,25 @@ export async function renderSessionOgPng(
   const cv = new PixelCanvas(W, H, PAL.bg);
 
   cv.strokeRect(24, 24, W - 48, H - 48, PAL.strong, 2);
-  cv.drawText('BETWEEN BELLS', 48, 46, 4, PAL.ink);
-  cv.drawText('SOLANA TOKENIZED EQUITIES | OFF-HOURS TLP MONITOR', 48, 86, 2, PAL.muted);
-  cv.fillRect(48, 112, W - 96, 2, PAL.strong);
+  cv.drawBrandMark(48, 40, 54);
+  cv.drawText('BETWEEN BELLS', 118, 44, 4, PAL.ink);
+  cv.drawText('SOLANA TOKENIZED EQUITIES', 118, 80, 2, PAL.muted);
+
+  const statusText = session.status === 'live' ? 'LIVE TAPE' : 'SETTLED';
+  const statusCol = session.status === 'live' ? PAL.xstocks : PAL.strong;
+  const statusW = cv.measureTextWidth(statusText, 2) + 26;
+  cv.strokeRect(W - 48 - statusW, 48, statusW, 34, statusCol, 2);
+  cv.drawText(statusText, W - 48 - statusW + 13, 58, 2, statusCol);
+
+  cv.fillRect(48, 108, W - 96, 2, PAL.strong);
 
   const headline = session.editorialHeadline ?? `${session.label} (${session.closeDate} > ${session.openDate})`;
-  cv.drawText(headline, 48, 130, 2, PAL.ink, 62);
-  cv.drawText(`${session.durationHours}H ${session.sessionType.replace(/_/g, ' ')} | ${session.closeDate} > ${session.openDate}`, 48, 156, 2, PAL.muted, 60);
+  cv.drawText(headline, 48, 124, 2, PAL.ink, 62);
+  cv.drawText(`${session.durationHours}H ${session.sessionType.replace(/_/g, ' ')} | ${session.closeDate} > ${session.openDate}`, 48, 150, 2, PAL.muted, 60);
 
   // Top 6 tickers horizontal drift bar table
-  const panelY = 190;
-  const panelH = 272;
+  const panelY = 184;
+  const panelH = 276;
   cv.fillRect(48, panelY, W - 96, panelH, PAL.card);
   cv.strokeRect(48, panelY, W - 96, panelH, PAL.rule, 1);
 
@@ -454,20 +586,16 @@ export async function renderSessionOgPng(
     } else {
       cv.fillRect(midX - Math.max(4, pxLen), ry + 4, Math.max(4, pxLen), 16, barCol);
     }
-    cv.drawText(
-      fmtBpsShort(val, session.status !== 'settled'),
-      W - 210,
-      ry + 5,
-      2,
-      barCol,
-      12
-    );
+    const bpsLbl = fmtBpsShort(val, session.status !== 'settled');
+    const bpsW = cv.measureTextWidth(bpsLbl, 2, 12);
+    cv.drawText(bpsLbl, W - 72 - bpsW, ry + 5, 2, barCol, 12);
   });
 
-  // Bottom 4-cell KPI ribbon
+  // Bottom 4-cell KPI ribbon (flush left=48, right=W-48)
   const kpiY = 478;
   const kpiH = 96;
-  const kpiW = (W - 96) / 4;
+  const kpiGap = 8;
+  const kpiW = (W - 96 - kpiGap * 3) / 4;
   const kpis = [
     { label: 'OFF-HOURS VOLUME', val: fmtUsdShort(session.aggregateVolumeUsd) },
     {
@@ -481,13 +609,16 @@ export async function renderSessionOgPng(
     { label: 'TRACKED PAIRS', val: `${session.tickerCount} TICKERS` },
   ];
   kpis.forEach((k, idx) => {
-    const x = 48 + idx * kpiW;
-    cv.fillRect(x, kpiY, kpiW - 4, kpiH, PAL.card);
-    cv.strokeRect(x, kpiY, kpiW - 4, kpiH, PAL.rule, 1);
-    cv.drawText(k.label, x + 14, kpiY + 16, 1, PAL.muted, 24);
-    cv.drawText(k.val, x + 14, kpiY + 46, 3, PAL.ink, 14);
+    const x = 48 + idx * (kpiW + kpiGap);
+    cv.fillRect(x, kpiY, kpiW, kpiH, PAL.card);
+    cv.strokeRect(x, kpiY, kpiW, kpiH, PAL.rule, 1);
+    cv.drawText(k.label, x + 16, kpiY + 16, 1, PAL.muted, 24);
+    cv.drawText(k.val, x + 16, kpiY + 46, 3, PAL.ink, 14);
   });
 
-  cv.drawText('BETWEENBELLS | COINGECKO ANALYST API + NYSE/NASDAQ', 48, H - 42, 1, PAL.muted);
+  const domainStr = 'BETWEENBELLS.ONLINE';
+  const domainW = cv.measureTextWidth(domainStr, 1);
+  cv.drawText('OFF-HOURS EQUITIES MICROSTRUCTURE', 48, H - 42, 1, PAL.muted);
+  cv.drawText(domainStr, W - 48 - domainW, H - 42, 1, PAL.ink);
   return encodeRgbToPng(cv);
 }

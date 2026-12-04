@@ -3,6 +3,104 @@ import { getIssuerMeta } from '@between-bells/shared';
 import { formatBps, formatEtTime, formatPctFromBps, formatUsd, verdictMeta } from './format';
 
 /**
+ * Draws the Between Bells origami snap-back brand mark (Option A) crisply at any size.
+ */
+function drawBrandMark(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  isDark: boolean
+): void {
+  const s = size / 100;
+  const r = size * 0.22;
+
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Rounded obsidian tile
+  ctx.beginPath();
+  ctx.moveTo(r, 0);
+  ctx.lineTo(size - r, 0);
+  ctx.quadraticCurveTo(size, 0, size, r);
+  ctx.lineTo(size, size - r);
+  ctx.quadraticCurveTo(size, size, size - r, size);
+  ctx.lineTo(r, size);
+  ctx.quadraticCurveTo(0, size, 0, size - r);
+  ctx.lineTo(0, r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.closePath();
+  ctx.fillStyle = '#0E0F11';
+  ctx.fill();
+
+  if (isDark) {
+    ctx.strokeStyle = '#2B3240';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  const fillPoly = (pts: ReadonlyArray<readonly [number, number]>, color: string) => {
+    ctx.beginPath();
+    pts.forEach(([px, py], idx) => {
+      if (idx === 0) ctx.moveTo(px * s, py * s);
+      else ctx.lineTo(px * s, py * s);
+    });
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+
+  // Top-right vermilion underside fold + subtle crease shadow
+  fillPoly(
+    [
+      [63, 16],
+      [81, 35.5],
+      [50.5, 49],
+    ],
+    '#E54428'
+  );
+  fillPoly(
+    [
+      [63, 16],
+      [55, 47],
+      [50.5, 49],
+    ],
+    '#B52F1A'
+  );
+  // Bottom-left vermilion underside fold
+  fillPoly(
+    [
+      [19, 65],
+      [49, 52.5],
+      [35, 81.5],
+    ],
+    '#E54428'
+  );
+  // Left alabaster ribbon
+  fillPoly(
+    [
+      [39, 16],
+      [63, 16],
+      [49, 52.5],
+      [19, 65],
+    ],
+    '#F5F1E6'
+  );
+  // Right alabaster ribbon
+  fillPoly(
+    [
+      [51.5, 48.5],
+      [81, 35.5],
+      [62.5, 80],
+      [42.5, 84],
+    ],
+    '#F5F1E6'
+  );
+
+  ctx.restore();
+}
+
+/**
  * Renders a self-contained, high-DPI (2x pixel ratio, 1200x675 logical)
  * newspaper-grade Editorial Card PNG directly onto an HTML5 <canvas>.
  */
@@ -49,21 +147,23 @@ export function renderEditorialCardCanvas(
   ctx.lineWidth = 1.5;
   ctx.strokeRect(24, 24, W - 48, H - 48);
 
-  // Masthead bar
+  // Masthead lockup: Option A mark + wordmark + clean session dates
+  drawBrandMark(ctx, 48, 39, 34, isDark);
+
   ctx.fillStyle = pal.ink;
-  ctx.font = '700 22px "Newsreader", Georgia, serif';
-  ctx.fillText('BETWEEN BELLS', 48, 62);
+  ctx.font = '700 21px "Newsreader", Georgia, serif';
+  ctx.fillText('BETWEEN BELLS', 94, 63);
   const brandW = ctx.measureText('BETWEEN BELLS').width;
 
   ctx.fillStyle = pal.muted;
-  ctx.font = '600 11px "Inter", sans-serif';
+  ctx.font = '500 11px "Inter", sans-serif';
   ctx.fillText(
-    `·  ${session.label.toUpperCase()}  ·  ${session.durationHours}H CLOSURE  ·  ${session.closeDate} → ${session.openDate}`,
-    48 + brandW + 16,
-    59
+    `·   ${session.label.toUpperCase()}   ·   ${session.closeDate} → ${session.openDate}`,
+    94 + brandW + 16,
+    61
   );
 
-  // Verdict badge top-right
+  // Verdict badge top-right (aligned with masthead lockup)
   const badgeColor =
     vm.tone === 'positive'
       ? pal.positive
@@ -76,47 +176,47 @@ export function renderEditorialCardCanvas(
   const badgeW = ctx.measureText(vm.label).width + 24;
   ctx.strokeStyle = badgeColor;
   ctx.lineWidth = 1.25;
-  ctx.strokeRect(W - 48 - badgeW, 42, badgeW, 24);
+  ctx.strokeRect(W - 48 - badgeW, 44, badgeW, 24);
   ctx.fillStyle = badgeColor;
-  ctx.fillText(vm.label, W - 48 - badgeW + 12, 58);
+  ctx.fillText(vm.label, W - 48 - badgeW + 12, 60);
 
-  // Top divider
+  // Top structural divider
   ctx.strokeStyle = pal.strong;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(48, 76);
-  ctx.lineTo(W - 48, 76);
+  ctx.moveTo(48, 86);
+  ctx.lineTo(W - 48, 86);
   ctx.stroke();
 
   // Headline row
   ctx.fillStyle = pal.ink;
   ctx.font = '700 34px "Newsreader", Georgia, serif';
-  ctx.fillText(`${stripRow.ticker}`, 48, 120);
+  ctx.fillText(`${stripRow.ticker}`, 48, 128);
   const tickerW = ctx.measureText(stripRow.ticker).width;
 
   ctx.fillStyle = pal.muted;
   ctx.font = '400 20px "Newsreader", Georgia, serif';
-  ctx.fillText(`— ${stripRow.name}`, 48 + tickerW + 12, 118, 440);
+  ctx.fillText(`— ${stripRow.name}`, 48 + tickerW + 12, 126, 440);
 
-  // Right-side reference anchors
+  // Right-side close → open anchors
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.muted;
   ctx.font = '600 10px "Inter", sans-serif';
-  ctx.fillText('PRIOR CLOSE → OFFICIAL OPEN', W - 48, 100);
+  ctx.fillText('CLOSE → OPEN', W - 48, 108);
   ctx.fillStyle = pal.ink;
   ctx.font = '600 16px "JetBrains Mono", monospace';
   const openStr =
     stripRow.officialOpenUsd !== null
       ? `${formatUsd(stripRow.officialOpenUsd)} (${formatPctFromBps(stripRow.officialGapBps)})`
-      : 'AWAITING BELL (LIVE)';
-  ctx.fillText(`${formatUsd(stripRow.refCloseUsd)}  →  ${openStr}`, W - 48, 122);
+      : 'LIVE TAPE';
+  ctx.fillText(`${formatUsd(stripRow.refCloseUsd)}  →  ${openStr}`, W - 48, 130);
   ctx.textAlign = 'left';
 
   // Chart panel
   const cX = 48;
-  const cY = 144;
+  const cY = 150;
   const cW = W - 96;
-  const cH = 340;
+  const cH = 336;
   ctx.fillStyle = pal.card;
   ctx.fillRect(cX, cY, cW, cH);
   ctx.strokeStyle = pal.rule;
@@ -329,7 +429,7 @@ export function renderEditorialCardCanvas(
   const kpiW = (W - 96) / 4;
   const kpis = [
     {
-      label: stripRow.verdict === 'LIVE' ? 'LIVE DRIFT VS CLOSE' : 'REALIZED TLP (SNAP-BACK)',
+      label: stripRow.verdict === 'LIVE' ? 'LIVE DRIFT' : 'REALIZED TLP',
       value:
         stripRow.verdict === 'LIVE'
           ? formatBps(stripRow.primaryDriftBps)
@@ -337,28 +437,28 @@ export function renderEditorialCardCanvas(
       sub:
         stripRow.discoverySharePct !== null
           ? `${stripRow.discoverySharePct.toFixed(0)}% Price Discovery`
-          : `Band ±${Math.round(stripRow.expectedBandBps)} bps`,
+          : `Expected ±${Math.round(stripRow.expectedBandBps)} bps`,
     },
     {
-      label: 'PEAK CROSS-ISSUER SPLIT',
-      value: stripRow.peakDispersionBps !== null ? formatBps(stripRow.peakDispersionBps, false) : 'Single Issuer',
-      sub: stripRow.isDualIssuer ? 'xStocks vs. Backpack' : 'Only xStocks active on Solana',
+      label: 'PEAK ISSUER SPLIT',
+      value: stripRow.peakDispersionBps !== null ? formatBps(stripRow.peakDispersionBps, false) : 'Single',
+      sub: stripRow.isDualIssuer ? 'xStocks vs. Backpack' : 'Solana DEX',
     },
     {
       label: 'OFF-HOURS VOLUME',
       value: formatUsd(stripRow.totalVolumeUsd, true),
       sub:
         stripRow.convergenceMinutes !== null
-          ? `Converged in ${stripRow.convergenceMinutes}m post-open`
-          : `Vol σ = ${(stripRow.volatility30dAnn * 100).toFixed(1)}% ann.`,
+          ? `Converged in ${stripRow.convergenceMinutes}m`
+          : `30d Vol ${(stripRow.volatility30dAnn * 100).toFixed(1)}%`,
     },
     {
       label: '1% DEPTH FLOOR',
       value: formatUsd(stripRow.costToMove1PctUsd, true),
       sub:
         stripRow.empiricalImpactBpsPer10k !== null
-          ? `Observed λ ${stripRow.empiricalImpactBpsPer10k.toFixed(1)} bps/$10k`
-          : 'Full-range 50/50 AMM bound',
+          ? `Impact ${stripRow.empiricalImpactBpsPer10k.toFixed(1)} bps/$10k`
+          : 'Solana CLMM',
     },
   ];
 
@@ -383,17 +483,13 @@ export function renderEditorialCardCanvas(
     ctx.fillText(k.sub, x + 16, kpiY + 76);
   });
 
-  // Editorial Footer Attribution
+  // Minimalist Editorial Footer (no references or vendor clutter)
   ctx.fillStyle = pal.muted;
-  ctx.font = '500 11px "JetBrains Mono", monospace';
-  ctx.fillText(
-    'DATA: COINGECKO ANALYST API (SOLANA DEX) & OFFICIAL NYSE/NASDAQ PRINTS  ·  FRAMEWORK: LIQUIDITY-OF-TIME PREMIUM (TLP)',
-    48,
-    H - 42
-  );
+  ctx.font = '500 11px "Inter", sans-serif';
+  ctx.fillText('SOLANA TOKENIZED EQUITIES · OFF-HOURS MICROSTRUCTURE', 48, H - 42);
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.ink;
   ctx.font = '600 11px "JetBrains Mono", monospace';
-  ctx.fillText('BETWEENBELLS.ONLINE', W - 48, H - 42);
+  ctx.fillText('betweenbells.online', W - 48, H - 42);
   ctx.textAlign = 'left';
 }
