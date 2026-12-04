@@ -177,7 +177,7 @@ export function MarketClock({
         {/* Center / Row-2 on Mobile: Horizontally Scrollable Session Switcher */}
         <nav
           aria-label="Session editions"
-          className="no-scrollbar flex w-full xl:w-auto xl:order-2 items-center gap-1.5 overflow-x-auto border-t xl:border-t-0 pt-2 xl:pt-0 pb-0.5"
+          className="no-scrollbar flex w-full xl:w-auto xl:order-2 items-center gap-1.5 overflow-x-auto border-t xl:border-t-0 pt-2 pb-1 xl:py-1"
           style={{ borderColor: 'var(--rule)' }}
         >
           {primaryPills.map((s) => {
@@ -192,9 +192,8 @@ export function MarketClock({
                 type="button"
                 onClick={() => onSelectSession(s.sessionId)}
                 aria-pressed={active}
-                className="font-mono-tabular whitespace-nowrap shrink-0 cursor-pointer border px-2.5 py-1 text-[10.5px] font-medium transition-colors"
+                className="session-pill font-mono-tabular cursor-pointer px-2.5"
                 style={{
-                  borderRadius: '2px',
                   borderColor: active ? 'var(--rule-strong)' : 'var(--rule)',
                   backgroundColor: active ? 'var(--ink)' : 'transparent',
                   color: active ? 'var(--bg)' : 'var(--ink-muted)',
@@ -210,29 +209,28 @@ export function MarketClock({
               </button>
             );
           })}
-          {extraSessions.length > 0 && (
-            <select
-              aria-label="More sessions"
-              value={extraSessions.some((s) => s.sessionId === selectedSessionId) ? selectedSessionId ?? '' : ''}
-              onChange={(e) => {
-                if (e.target.value) onSelectSession(e.target.value);
-              }}
-              className="font-mono-tabular shrink-0 cursor-pointer border px-2 py-1 text-[10.5px]"
-              style={{
-                borderRadius: '2px',
-                borderColor: 'var(--rule)',
-                backgroundColor: 'var(--surface)',
-                color: 'var(--ink-muted)',
-              }}
-            >
-              <option value="">Archive ({extraSessions.length})</option>
-              {extraSessions.map((s) => (
-                <option key={s.sessionId} value={s.sessionId}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          )}
+          {extraSessions.length > 0 && (() => {
+            const archiveActive = extraSessions.some((s) => s.sessionId === selectedSessionId);
+            return (
+              <select
+                name="session-archive"
+                aria-label="More sessions"
+                data-active={archiveActive ? 'true' : 'false'}
+                value={archiveActive ? selectedSessionId ?? '' : ''}
+                onChange={(e) => {
+                  if (e.target.value) onSelectSession(e.target.value);
+                }}
+                className="session-select font-mono-tabular cursor-pointer"
+              >
+                <option value="">Archive ({extraSessions.length})</option>
+                {extraSessions.map((s) => (
+                  <option key={s.sessionId} value={s.sessionId}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            );
+          })()}
         </nav>
       </div>
     </header>

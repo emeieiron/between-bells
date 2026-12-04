@@ -94,6 +94,112 @@
     display: none;
   }
 
+  /* Precision-aligned session switcher pills & branded <select> (Modern Web Guidance) */
+  .session-pill,
+  .session-select {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin: 0;
+    line-height: 1;
+    vertical-align: middle;
+    border-radius: 2px;
+    border: 1px solid var(--rule);
+    font-size: 10.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  }
+
+  .session-pill:focus,
+  .session-select:focus {
+    outline: none;
+  }
+
+  .session-pill:focus-visible,
+  .session-select:focus-visible {
+    outline: 2px solid var(--rule-strong);
+    outline-offset: -1px;
+  }
+
+  .session-select {
+    appearance: none;
+    padding: 0 24px 0 10px;
+    background-color: var(--surface);
+    color: var(--ink-muted);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235E5B55' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 10px 6px;
+  }
+
+  .session-select[data-active='true'] {
+    border-color: var(--rule-strong);
+    background-color: var(--ink);
+    color: var(--bg);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23F6F4EF' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) .session-select[data-active='true'] {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%230D0F12' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
+  @supports (appearance: base-select) {
+    .session-select,
+    .session-select::picker(select) {
+      appearance: base-select;
+    }
+
+    .session-select {
+      padding: 0 8px 0 10px;
+      gap: 6px;
+      background-image: none;
+    }
+
+    .session-select[data-active='true'] {
+      background-image: none;
+    }
+
+    .session-select::picker-icon {
+      color: currentColor;
+      font-size: 9px;
+      line-height: 1;
+      transition: transform 140ms ease;
+    }
+
+    .session-select:open::picker-icon {
+      transform: rotate(180deg);
+    }
+
+    .session-select::picker(select) {
+      margin-top: 4px;
+      padding: 3px;
+      border-radius: 2px;
+      border: 1px solid var(--rule-strong);
+      background-color: var(--surface);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .session-select option {
+      padding: 6px 8px;
+      border-radius: 2px;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .session-select option:hover,
+    .session-select option:checked {
+      background-color: var(--surface-subtle);
+    }
+
+    .session-select option::checkmark {
+      color: var(--ink);
+    }
+  }
+
   .font-serif-editorial {
     font-family: var(--font-serif);
   }
