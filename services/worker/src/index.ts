@@ -29,6 +29,14 @@ type WorkerEnv = Env & {
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
 
+app.use('*', async (c, next) => {
+  const url = new URL(c.req.url);
+  if (url.hostname === 'www.betweenbells.online') {
+    return c.redirect(`https://betweenbells.online${url.pathname}${url.search}`, 301);
+  }
+  await next();
+});
+
 app.use('/api/*', cors());
 
 app.onError((err, c) => {
@@ -506,6 +514,7 @@ async function serveHtmlWithOgMeta(
   if (!assetResp.ok) return assetResp;
 
   const metaTags = [
+    `<link rel="canonical" href="${escapeHtmlAttr(meta.url)}" />`,
     `<meta name="description" content="${escapeHtmlAttr(meta.description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="Between Bells" />`,

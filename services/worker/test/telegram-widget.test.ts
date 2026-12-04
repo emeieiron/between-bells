@@ -7,6 +7,7 @@ import {
   WIDGET_MAX_DATA_BYTES,
   WIDGET_MAX_HTML_BYTES,
   WIDGET_MAX_ZLIB_BYTES,
+  WIDGET_PUBLIC_ORIGIN,
   parseWidgetCommand,
   renderInteractiveTerminalMessage,
   serializeWidgetState,
@@ -404,7 +405,10 @@ describe('Telegram Bot API 10.4 Widget compliance', () => {
     expect(dm.html).toContain('CEX · Kraken');
 
     const dmButtons = dm.keyboard.flat();
-    expect(dmButtons.some((b) => Boolean(b.web_app?.url))).toBe(true);
+    expect(WIDGET_PUBLIC_ORIGIN).toBe('https://betweenbells.online');
+    expect(BETWEEN_BELLS_WIDGET_HTML).toContain('https://betweenbells.online');
+    expect(BETWEEN_BELLS_WIDGET_HTML).not.toContain('workers.dev');
+    expect(dmButtons.some((b) => b.web_app?.url.startsWith('https://betweenbells.online/'))).toBe(true);
     for (const b of dmButtons) {
       const actions = [b.url, b.callback_data, b.web_app].filter(Boolean).length;
       expect(actions).toBe(1);

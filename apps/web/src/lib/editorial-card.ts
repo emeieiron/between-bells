@@ -394,6 +394,6 @@ export function renderEditorialCardCanvas(
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.ink;
   ctx.font = '600 11px "JetBrains Mono", monospace';
-  ctx.fillText('BETWEEN BELLS', W - 48, H - 42);
+  ctx.fillText('BETWEENBELLS.ONLINE', W - 48, H - 42);
   ctx.textAlign = 'left';
 }

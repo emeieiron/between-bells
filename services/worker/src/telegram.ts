@@ -22,7 +22,7 @@ export interface TelegramEnv {
   TELEGRAM_WEBHOOK_SECRET?: string;
 }
 
-const PUBLIC_ORIGIN = 'https://between-bells.em-eieiron.workers.dev';
+const PUBLIC_ORIGIN = 'https://betweenbells.online';
 const PUBLIC_CHANNEL_URL = 'https://t.me/betweenbells';
 
 function escHtml(s: string): string {

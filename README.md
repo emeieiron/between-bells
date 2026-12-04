@@ -2,9 +2,9 @@
 
 **Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium (TLP) on Solana tokenized U.S. equities when NYSE and Nasdaq are closed.**
 
-Live deployment: https://between-bells.em-eieiron.workers.dev  
+Live deployment: https://betweenbells.online  
 Telegram Channel: https://t.me/betweenbells  
-RSS Digest Feed: https://between-bells.em-eieiron.workers.dev/rss.xml
+RSS Digest Feed: https://betweenbells.online/rss.xml
 
 ---
 

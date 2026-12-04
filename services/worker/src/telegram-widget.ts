@@ -17,7 +17,7 @@ export interface WidgetEnv {
   COINGECKO_PRO_API_KEY: string;
 }
 
-export const WIDGET_PUBLIC_ORIGIN = 'https://between-bells.em-eieiron.workers.dev';
+export const WIDGET_PUBLIC_ORIGIN = 'https://betweenbells.online';
 export const WIDGET_CHANNEL_URL = 'https://t.me/betweenbells';
 export const WIDGET_MAX_DATA_BYTES = 1024;
 export const WIDGET_MAX_HTML_BYTES = 32_768;
