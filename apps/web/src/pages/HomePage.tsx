@@ -253,7 +253,7 @@ export function HomePage({
         <RwaEcosystemBar data={rwaEcosystem} onSelectTicker={onSelectTicker} />
       )}
 
-      {/* Editorial Colophon / Attribution */}
+      {/* Editorial Footer */}
       <footer
         className="mt-14 border-t pt-5 flex flex-wrap items-center justify-between gap-4 text-[11px]"
         style={{
@@ -262,11 +262,11 @@ export function HomePage({
           paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom, 0px))',
         }}
       >
-        <div>
-          <strong style={{ color: 'var(--ink)' }}>Between Bells</strong> · Read-only empirical market-microstructure monitor. No wallet connect, no swaps, no synthetic data.
+        <div className="inline-flex items-center gap-2">
+          <img src="/favicon.svg" alt="" width={16} height={16} className="h-4 w-4 rounded-[3px] shrink-0" />
+          <strong style={{ color: 'var(--ink)' }}>Between Bells</strong>
         </div>
-        <div className="font-mono-tabular flex flex-wrap items-center gap-3">
-          <span>On-chain: CoinGecko + Jupiter · Prints: NYSE/Nasdaq · TLP (Borjigin &amp; He, 2025)</span>
+        <div className="font-mono-tabular flex flex-wrap items-center gap-4">
           <a href="https://t.me/betweenbells" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
             Telegram
           </a>
