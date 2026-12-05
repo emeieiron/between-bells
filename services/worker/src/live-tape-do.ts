@@ -25,6 +25,8 @@ const SILENCE_WATCHDOG_MS = 35_000;
  */
 export class LiveTapeDO extends DurableObject<WorkerEnv> {
   private readonly clients = new Map<string, WritableStreamDefaultWriter<Uint8Array>>();
+  private readonly clientIps = new Map<string, string>();
+  private readonly clientsPerIp = new Map<string, number>();
   private readonly encoder = new TextEncoder();
 
   private upstreamWs: WebSocket | null = null;
@@ -102,10 +104,25 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       return Response.json({ error: 'Live stream capacity reached' }, { status: 503 });
     }
 
+    const ip = request.headers.get('cf-connecting-ip')?.trim() ?? '';
+    if (ip) {
+      const currentForIp = this.clientsPerIp.get(ip) ?? 0;
+      if (currentForIp >= 6) {
+        return Response.json(
+          { error: 'Too many concurrent live stream connections' },
+          { status: 429 }
+        );
+      }
+      this.clientsPerIp.set(ip, currentForIp + 1);
+    }
+
     const clientId = crypto.randomUUID();
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
     this.clients.set(clientId, writer);
+    if (ip) {
+      this.clientIps.set(clientId, ip);
+    }
 
     await this.ctx.storage.deleteAlarm();
 
@@ -161,7 +178,8 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff',
       },
     });
   }
@@ -170,6 +188,13 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     const writer = this.clients.get(clientId);
     if (!writer) return;
     this.clients.delete(clientId);
+    const ip = this.clientIps.get(clientId);
+    if (ip) {
+      this.clientIps.delete(clientId);
+      const nextCount = (this.clientsPerIp.get(ip) ?? 1) - 1;
+      if (nextCount <= 0) this.clientsPerIp.delete(ip);
+      else this.clientsPerIp.set(ip, nextCount);
+    }
     writer.close().catch(() => {});
 
     if (this.clients.size === 0) {

@@ -1,7 +1,13 @@
 import { buildReplicationNotebook, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
 import { getMarketClockState, type StatusResponse } from '@between-bells/shared';
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
+import {
+  applyRefPriceToIntelligence,
+  buildCanonicalCacheUrl,
+  evaluateApiAccess,
+  isAllowedOrigin,
+  isPublicApiPath,
+} from './api-security.js';
 import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 import { runCronIngestion } from './cron-ingestor.js';
 import { D1Store } from './d1-store.js';
@@ -44,15 +50,94 @@ async function verifyWebhookSecret(
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
+function cloneWithHeaders(res: Response, mutate: (headers: Headers) => void): Response {
+  const headers = new Headers(res.headers);
+  mutate(headers);
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
   if (url.hostname === 'www.betweenbells.online') {
     return c.redirect(`https://betweenbells.online${url.pathname}${url.search}`, 301);
   }
   await next();
+  c.res = cloneWithHeaders(c.res, (headers) => {
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  });
 });
 
-app.use('/api/*', cors());
+// Strict domain-locked API access control:
+// - Public external routes (/api/v1/status, /api/v1/og/*, /api/v1/rss.xml, /api/v1/telegram/*,
+//   and .ipynb notebook links) remain reachable externally without wildcard CORS.
+// - All other UI JSON & SSE endpoints require same-origin browser context (403 for cross-site & bare curl).
+app.use('/api/*', async (c, next) => {
+  const reqUrl = new URL(c.req.url);
+  const originHeader = c.req.header('origin');
+
+  if (isPublicApiPath(c.req.path)) {
+    const matchedOrigin =
+      originHeader && isAllowedOrigin(originHeader, reqUrl, c.env.PUBLIC_ORIGIN)
+        ? originHeader
+        : null;
+    if (c.req.method === 'OPTIONS') {
+      if (!matchedOrigin) {
+        return c.json({ error: 'Forbidden' }, 403);
+      }
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': matchedOrigin,
+          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+          Vary: 'Origin',
+        },
+      });
+    }
+    await next();
+    c.res = cloneWithHeaders(c.res, (headers) => {
+      headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+      headers.append('Vary', 'Origin');
+      if (matchedOrigin) {
+        headers.set('Access-Control-Allow-Origin', matchedOrigin);
+      }
+    });
+    return;
+  }
+
+  const decision = evaluateApiAccess(c.req.raw, c.env.PUBLIC_ORIGIN);
+  if (!decision.allowed) {
+    return c.json({ error: 'Forbidden: API restricted to betweenbells.online' }, 403, {
+      'Cache-Control': 'no-store',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      Vary: 'Origin, Sec-Fetch-Site',
+    });
+  }
+
+  if (c.req.method === 'OPTIONS') {
+    const headers: Record<string, string> = {
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      Vary: 'Origin, Sec-Fetch-Site',
+    };
+    if (decision.corsOrigin) {
+      headers['Access-Control-Allow-Origin'] = decision.corsOrigin;
+    }
+    return new Response(null, { status: 204, headers });
+  }
+
+  await next();
+  c.res = cloneWithHeaders(c.res, (headers) => {
+    headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+    headers.append('Vary', 'Origin, Sec-Fetch-Site');
+    if (decision.corsOrigin) {
+      headers.set('Access-Control-Allow-Origin', decision.corsOrigin);
+    }
+  });
+});
 
 app.onError((err, c) => {
   console.error(
@@ -97,17 +182,27 @@ async function getDoStatus(env: WorkerEnv): Promise<{
   };
 }
 
-/** Edge-cache helper using Cloudflare's default Cache API for settled/semi-static responses. */
+/**
+ * Edge-cache helper using Cloudflare's default Cache API with explicit canonical keys
+ * so unknown query parameters cannot bust edge caches. Always clones cached hits so
+ * outer security middleware can safely attach response headers.
+ */
 async function withEdgeCache(
-  request: Request,
+  cacheUrl: string,
   ctx: { waitUntil(promise: Promise<unknown>): void },
   ttlSeconds: number,
   compute: () => Promise<Response>
 ): Promise<Response> {
   const cache = caches.default;
-  const cacheKey = new Request(request.url, { method: 'GET' });
+  const cacheKey = new Request(cacheUrl, { method: 'GET' });
   const hit = await cache.match(cacheKey);
-  if (hit) return hit;
+  if (hit) {
+    return new Response(hit.body, {
+      status: hit.status,
+      statusText: hit.statusText,
+      headers: new Headers(hit.headers),
+    });
+  }
 
   const res = await compute();
   if (res.ok && ttlSeconds > 0) {
@@ -126,7 +221,7 @@ async function withEdgeCache(
 }
 
 app.get('/api/v1/status', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 5, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 5, async () => {
     const store = new D1Store(c.env.DB);
     const clock = getMarketClockState();
     const [sessions, doStatus, freshness, telemetry, instruments, pools] = await Promise.all([
@@ -167,7 +262,7 @@ app.get('/api/v1/status', async (c) => {
 });
 
 app.get('/api/v1/sessions', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 15, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 15, async () => {
     const metrics = new WorkerMetricsService(new D1Store(c.env.DB));
     const sessions = await metrics.getAllSessionSummaries();
     return c.json({ sessions }, 200, { 'Cache-Control': 'public, max-age=10, s-maxage=15' });
@@ -175,7 +270,7 @@ app.get('/api/v1/sessions', async (c) => {
 });
 
 app.get('/api/v1/term-structure', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 60, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 60, async () => {
     const metrics = new WorkerMetricsService(new D1Store(c.env.DB));
     const buckets = await metrics.buildTermStructure();
     return c.json({ buckets }, 200, { 'Cache-Control': 'public, max-age=30, s-maxage=60' });
@@ -183,7 +278,7 @@ app.get('/api/v1/term-structure', async (c) => {
 });
 
 app.get('/api/v1/intraday', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 5, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 5, async () => {
     const store = new D1Store(c.env.DB);
     const metrics = new WorkerMetricsService(store);
     const doStatus = await getDoStatus(c.env);
@@ -193,7 +288,7 @@ app.get('/api/v1/intraday', async (c) => {
 });
 
 app.get('/api/v1/tickers/:ticker/history', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 60, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 60, async () => {
     const ticker = c.req.param('ticker').toUpperCase();
     const metrics = new WorkerMetricsService(new D1Store(c.env.DB));
     const history = await metrics.buildTickerHistory(ticker);
@@ -211,19 +306,35 @@ app.get('/api/v1/tickers/:ticker/intelligence', async (c) => {
   if (!inst) {
     return c.json({ error: `Ticker '${ticker}' not found` }, 404);
   }
-  return withEdgeCache(c.req.raw, c.executionCtx, 180, async () => {
-    const refRaw = Number(c.req.query('refPrice'));
-    const refPriceUsd = Number.isFinite(refRaw) && refRaw > 0 ? refRaw : null;
-    const data = await fetchTickerIntelligence(c.env, store, ticker, refPriceUsd);
-    if (!data) {
-      return c.json({ error: `Intelligence unavailable for '${ticker}'` }, 404);
+  const refRaw = Number(c.req.query('refPrice'));
+  const refPriceUsd = Number.isFinite(refRaw) && refRaw > 0 ? refRaw : null;
+
+  // Cache upstream CoinGecko Pro bundle strictly per ticker (independent of ?refPrice=) so
+  // query-string fuzzing can never bypass the 3-minute edge cache or drain Pro API credits.
+  const baseResp = await withEdgeCache(
+    buildCanonicalCacheUrl(c.req.url),
+    c.executionCtx,
+    180,
+    async () => {
+      const data = await fetchTickerIntelligence(c.env, store, ticker, null);
+      if (!data) {
+        return c.json({ error: `Intelligence unavailable for '${ticker}'` }, 404);
+      }
+      return c.json(data, 200, { 'Cache-Control': 'public, max-age=60, s-maxage=180' });
     }
-    return c.json(data, 200, { 'Cache-Control': 'public, max-age=60, s-maxage=180' });
+  );
+  if (!baseResp.ok || refPriceUsd === null) {
+    return baseResp;
+  }
+  const baseData = (await baseResp.json()) as Awaited<ReturnType<typeof fetchTickerIntelligence>>;
+  if (!baseData) return baseResp;
+  return c.json(applyRefPriceToIntelligence(baseData, refPriceUsd), 200, {
+    'Cache-Control': 'public, max-age=60, s-maxage=180',
   });
 });
 
 app.get('/api/v1/rwa/ecosystem', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 300, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 300, async () => {
     const store = new D1Store(c.env.DB);
     const instruments = await store.getInstruments();
     const tracked = new Set(instruments.map((i) => i.ticker.toUpperCase()));
@@ -242,29 +353,34 @@ app.get('/api/v1/sessions/:sessionId/strip', async (c) => {
   }
 
   const isSettled = sessionRow.status === 'settled';
-  return withEdgeCache(c.req.raw, c.executionCtx, isSettled ? 3600 : 3, async () => {
-    let rows = await store.getSessionStripRows(sessionId);
-    let freshSessionRow = sessionRow;
-    if (rows.length === 0) {
-      rows = await metrics.recomputeSession(sessionId);
-      freshSessionRow = (await store.getSession(sessionId)) ?? sessionRow;
-    }
+  return withEdgeCache(
+    buildCanonicalCacheUrl(c.req.url),
+    c.executionCtx,
+    isSettled ? 3600 : 3,
+    async () => {
+      let rows = await store.getSessionStripRows(sessionId);
+      let freshSessionRow = sessionRow;
+      if (rows.length === 0) {
+        rows = await metrics.recomputeSession(sessionId);
+        freshSessionRow = (await store.getSession(sessionId)) ?? sessionRow;
+      }
 
-    if (freshSessionRow.status === 'live') {
-      const doStatus = await getDoStatus(c.env);
-      rows = rows.map((row) =>
-        overlayLiveQuotesOnStripRow(row, (poolAddress) => doStatus.quotes[poolAddress])
-      );
-    }
+      if (freshSessionRow.status === 'live') {
+        const doStatus = await getDoStatus(c.env);
+        rows = rows.map((row) =>
+          overlayLiveQuotesOnStripRow(row, (poolAddress) => doStatus.quotes[poolAddress])
+        );
+      }
 
-    // Build summary AFTER recompute & live overlay so KPI ribbon is never stale/$0
-    const summary = metrics.buildSummaryFromRows(freshSessionRow, rows);
-    return c.json({ session: summary, rows }, 200, {
-      'Cache-Control': isSettled
-        ? 'public, max-age=300, s-maxage=3600'
-        : 'public, max-age=2, s-maxage=3',
-    });
-  });
+      // Build summary AFTER recompute & live overlay so KPI ribbon is never stale/$0
+      const summary = metrics.buildSummaryFromRows(freshSessionRow, rows);
+      return c.json({ session: summary, rows }, 200, {
+        'Cache-Control': isSettled
+          ? 'public, max-age=300, s-maxage=3600'
+          : 'public, max-age=2, s-maxage=3',
+      });
+    }
+  );
 });
 
 app.get('/api/v1/sessions/:sessionId/tickers/:ticker', async (c) => {
@@ -281,11 +397,19 @@ app.get('/api/v1/sessions/:sessionId/tickers/:ticker', async (c) => {
   }
 
   const isSettled = sessionRow.status === 'settled';
-  return withEdgeCache(c.req.raw, c.executionCtx, isSettled ? 3600 : 3, async () => {
+  const safeIssuer =
+    issuer && /^(xstocks|backpack|ondo)$/i.test(issuer) ? issuer.toLowerCase() : undefined;
+  const safeMinUsd =
+    minUsd !== undefined && Number.isFinite(minUsd) && minUsd > 0 ? Math.floor(minUsd) : undefined;
+  const dossierCacheUrl = buildCanonicalCacheUrl(c.req.url, {
+    issuer: safeIssuer,
+    minUsd: safeMinUsd !== undefined ? String(safeMinUsd) : undefined,
+  });
+  return withEdgeCache(dossierCacheUrl, c.executionCtx, isSettled ? 3600 : 3, async () => {
     const metrics = new WorkerMetricsService(store);
     const dossier = await metrics.buildDossier(sessionId, ticker, {
-      issuer,
-      minUsd: minUsd !== undefined && Number.isFinite(minUsd) ? minUsd : undefined,
+      issuer: safeIssuer,
+      minUsd: safeMinUsd,
     });
     if (!dossier) {
       return c.json({ error: `Dossier for ${ticker} in session ${sessionId} not found` }, 404);
@@ -438,7 +562,8 @@ const handleRss = async (c: {
   env: WorkerEnv;
   executionCtx: { waitUntil(promise: Promise<unknown>): void };
 }) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 300, async () => {
+  const rssUrl = new URL('/rss.xml', c.req.url).toString();
+  return withEdgeCache(rssUrl, c.executionCtx, 300, async () => {
     const store = new D1Store(c.env.DB);
     const metrics = new WorkerMetricsService(store);
     const [digests, allSessions] = await Promise.all([
@@ -465,7 +590,7 @@ app.get('/api/v1/rss.xml', handleRss);
 // Dynamic Edge-Rendered 1200x630 PNG OpenGraph Preview Cards
 // ============================================================================
 app.get('/api/v1/og/home.png', async (c) => {
-  return withEdgeCache(c.req.raw, c.executionCtx, 300, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 300, async () => {
     const store = new D1Store(c.env.DB);
     const metrics = new WorkerMetricsService(store);
     const sessions = await metrics.getAllSessionSummaries();
@@ -490,7 +615,7 @@ app.get('/api/v1/og/session/:sessionId/:tickerPng', async (c) => {
     .param('tickerPng')
     .replace(/\.png$/i, '')
     .toUpperCase();
-  return withEdgeCache(c.req.raw, c.executionCtx, 1800, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 1800, async () => {
     const metrics = new WorkerMetricsService(new D1Store(c.env.DB));
     const dossier = await metrics.buildDossier(sessionId, ticker);
     if (!dossier) return c.text('Not found', 404);
@@ -510,7 +635,7 @@ app.get('/api/v1/og/session/:sessionId/:tickerPng', async (c) => {
 
 app.get('/api/v1/og/session/:sessionIdPng', async (c) => {
   const sessionId = c.req.param('sessionIdPng').replace(/\.png$/i, '');
-  return withEdgeCache(c.req.raw, c.executionCtx, 1800, async () => {
+  return withEdgeCache(buildCanonicalCacheUrl(c.req.url), c.executionCtx, 1800, async () => {
     const store = new D1Store(c.env.DB);
     const metrics = new WorkerMetricsService(store);
     const summary = await metrics.getSessionSummary(sessionId);

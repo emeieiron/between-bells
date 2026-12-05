@@ -105,7 +105,7 @@ cp .env.example .env
 
 pnpm build
 pnpm check       # Biome formatting & lint verification
-pnpm test        # Runs NYSE calendar, TLP analytics, OG card & Telegram Widget suite (24 tests)
+pnpm test        # Runs NYSE calendar, TLP analytics, OG card, API security & Telegram Widget suite (28 tests)
 pnpm typecheck   # Typechecks all 5 workspace packages
 ```
 

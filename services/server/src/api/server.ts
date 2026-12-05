@@ -36,7 +36,13 @@ export function createApiApp(deps: ApiDeps): Hono {
   const { config, db, wsIngestor, metrics, sseHub } = deps;
   const app = new Hono();
 
-  app.use('/api/*', cors());
+  app.use(
+    '/api/*',
+    cors({
+      origin: (origin) =>
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ? origin : '',
+    })
+  );
 
   app.get('/api/v1/status', (c) => {
     const clock = getMarketClockState();
