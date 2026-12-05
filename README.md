@@ -6,6 +6,8 @@ Live deployment: https://betweenbells.online
 Telegram Channel: https://t.me/betweenbells  
 RSS Digest Feed: https://betweenbells.online/rss.xml
 
+![Between Bells — Home & NVDA Snap-Back Dossier](docs/preview.png)
+
 ---
 
 ## Thesis & What It Measures
@@ -140,8 +142,6 @@ pnpm deploy:cf
 After deploying with Telegram secrets configured, register bot commands and webhook updates once via `POST /api/v1/telegram/sync` with your `x-telegram-bot-api-secret-token` header.
 
 ---
-
-
 
 ## License
 
