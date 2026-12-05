@@ -470,7 +470,7 @@ export class D1Store {
   public async getAllSwapPrintsInRange(
     startTs: number,
     endTs: number,
-    perPoolLimit = 400
+    perPoolLimit = 2000
   ): Promise<SwapPrint[]> {
     // Filter >= $10 prints so busy dust swaps don't crowd out Kyle's lambda sample per pool
     const res = await this.db
@@ -992,10 +992,10 @@ export class D1Store {
   public async pruneOldRows(nowTs: number): Promise<void> {
     try {
       await this.db.batch([
-        this.db.prepare(`DELETE FROM pool_snapshots WHERE ts < ?`).bind(nowTs - 21 * 86_400),
-        this.db.prepare(`DELETE FROM swap_prints WHERE ts < ?`).bind(nowTs - 45 * 86_400),
-        this.db.prepare(`DELETE FROM jupiter_depth_snapshots WHERE ts < ?`).bind(nowTs - 30 * 86_400),
-        this.db.prepare(`DELETE FROM benchmark_candles WHERE ts < ?`).bind(nowTs - 30 * 86_400),
+        this.db.prepare(`DELETE FROM pool_snapshots WHERE ts < ?`).bind(nowTs - 180 * 86_400),
+        this.db.prepare(`DELETE FROM swap_prints WHERE ts < ?`).bind(nowTs - 365 * 86_400),
+        this.db.prepare(`DELETE FROM jupiter_depth_snapshots WHERE ts < ?`).bind(nowTs - 365 * 86_400),
+        this.db.prepare(`DELETE FROM benchmark_candles WHERE ts < ?`).bind(nowTs - 365 * 86_400),
       ]);
     } catch {}
   }

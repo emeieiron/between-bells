@@ -12,7 +12,7 @@ import type { LiveQuoteSnapshot } from './metrics-service.js';
 type WorkerEnv = Env & { COINGECKO_PRO_API_KEY: string };
 
 const MAX_SSE_CLIENTS = 250;
-const MAX_PRINT_BUFFER = 500;
+const MAX_PRINT_BUFFER = 2000;
 const SILENCE_WATCHDOG_MS = 35_000;
 
 /**
@@ -213,7 +213,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     if (!this.flushTimer) {
       this.flushTimer = setInterval(() => {
         this.ctx.waitUntil(this.flushBuffers());
-      }, 30_000);
+      }, 15_000);
     }
   }
 
@@ -439,8 +439,8 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         source: 'ws',
       };
 
-      // Broadcast every print live to SSE viewers, but only persist >= $10 prints to D1 (cuts dust writes ~80%)
-      if (volumeUsd >= 10) {
+      // Persist every >= $1 swap to D1 (filters sub-dollar Solana router dust while keeping all real retail trades)
+      if (volumeUsd >= 1) {
         this.printBuffer.push(print);
         if (this.printBuffer.length > MAX_PRINT_BUFFER) {
           this.printBuffer.splice(0, this.printBuffer.length - MAX_PRINT_BUFFER);

@@ -113,7 +113,7 @@ export class WorkerMetricsService {
       needsRawBaseline
         ? this.store.getAllWeekdayBaselineReserves(session.close_ts - 14 * 86_400, session.close_ts)
         : Promise.resolve(new Map<string, number[]>()),
-      this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 400),
+      this.store.getAllSwapPrintsInRange(session.close_ts, session.open_ts, 2000),
       this.store.getAllSwapPrintCountsInRange(session.close_ts, session.open_ts),
       this.store.getAllJupiterDepthInRange(session.close_ts, session.open_ts),
       isSettled
@@ -399,9 +399,9 @@ export class WorkerMetricsService {
     try {
       await this.store.upsertSessionMetricsBatch(rows);
     } catch (err) {
-      console.warn(
+      console.error(
         JSON.stringify({
-          event: 'd1_metrics_write_deferred',
+          event: 'd1_metrics_write_error',
           sessionId,
           error: err instanceof Error ? err.message : String(err),
         })
@@ -413,9 +413,9 @@ export class WorkerMetricsService {
       try {
         await this.store.updateSessionEditorial(sessionId, headline, summary);
       } catch (err) {
-        console.warn(
+        console.error(
           JSON.stringify({
-            event: 'd1_editorial_write_deferred',
+            event: 'd1_editorial_write_error',
             sessionId,
             error: err instanceof Error ? err.message : String(err),
           })

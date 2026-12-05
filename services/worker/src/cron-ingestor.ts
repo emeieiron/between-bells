@@ -311,9 +311,8 @@ async function fetchBenchmark5m(symbol: string): Promise<DbBenchmarkCandle[]> {
     const ts = r?.timestamp ?? [];
     const closes = r?.indicators?.quote?.[0]?.close ?? [];
     const out: DbBenchmarkCandle[] = [];
-    // Keep latest ~48 5m bars (~4h) so conditional upserts stay lean on D1 free-tier write budgets
-    const startIdx = Math.max(0, ts.length - 48);
-    for (let i = startIdx; i < ts.length; i++) {
+    // Ingest full 5-day 5m window (conditional upsert skips unchanged bars while self-healing gaps)
+    for (let i = 0; i < ts.length; i++) {
       const c = closes[i];
       if (typeof c === 'number' && Number.isFinite(c) && c > 0) {
         out.push({ symbol, ts: ts[i], close: c });
@@ -326,14 +325,15 @@ async function fetchBenchmark5m(symbol: string): Promise<DbBenchmarkCandle[]> {
 }
 
 /**
- * 1-minute Hardened Cron Ingestion Handler (~25 total external subrequests/min, well under 50 cap):
- * 1. Session anchoring FIRST (strict closeDate validation — no stale yesterday-close lockout!)
- * 2. Chunked /pools/multi snapshot for ALL active pools (1 call per 30 pools)
- * 3. Rotating slice of 4 pools: 5m OHLCV (limit=6, conditional upsert) + /trades (volume > 0)
- * 4. Rotating slice of 2 pools: live Jupiter /quote executable depth ($1K/$10K/$25K)
- * 5. Rotating slice of 2 symbols: Yahoo 5m macro (BTC-USD, ES=F, NQ=F, GC=F) & extended-hours equity benchmarks
- * 6. Two-stage settlement: live -> settling (at 09:35 ET, publishes RSS digest) -> settled (at openTs + 4h)
- * 7. Sunday 18:00 ET Pre-Futures RSS digest + daily pool_baselines computation & table retention pruning
+ * 1-minute Elastic Cron Ingestion Handler (Paid D1 + CoinGecko-Efficient):
+ * 1. Session anchoring FIRST (strict closeDate validation — up to 7 tickers/min so all 14 anchor in ~2 min)
+ * 2. Chunked /pools/multi snapshot for ALL active pools every 5 minutes (aligns with 5m candles; 78 weekday baseline samples/day)
+ * 3. Activity-aware rotating slice of 5 pools: 5m OHLCV (limit=12) + /trades (>= $1) every 1m off-hours/settling
+ *    (every 3m during quiet REGULAR_HOURS afternoon); skips idle pools (tx_count_5m === 0) except on every 3rd visit (~14m safety sweep)
+ * 4. Rotating slice of 2 pools every minute: live Jupiter /quote executable depth ($1K/$10K/$25K; full 23-pool sweep every ~12 min)
+ * 5. Rotating slice of 2 symbols every minute: Yahoo 5m macro (BTC-USD, ES=F, NQ=F, GC=F) & extended-hours equity benchmarks
+ * 6. Two-stage settlement: live -> settling (at 09:35 ET, refreshes every 5m) -> settled (at openTs + 4h)
+ * 7. Active live session metrics refreshed every 2m + Sunday 18:00 ET Pre-Futures RSS/Telegram digest + daily pool_baselines & 180d/365d retention
  */
 export async function runCronIngestion(
   env: CronEnv,
@@ -360,7 +360,7 @@ export async function runCronIngestion(
   if (pools.length === 0) return;
 
   const cgCounters = { calls: 0, errors: 0 };
-  let yahooBudget = 4;
+  let yahooBudget = 7;
 
   // 1. Anchor active closure BEFORE ingesting prints so early-session swaps always get accurate drift_bps
   if (clock.activeClosure) {
@@ -400,10 +400,10 @@ export async function runCronIngestion(
     }
   }
 
-  // 2. Chunked /pools/multi snapshot for ALL active pools every 10 minutes (~16.5k D1 index-writes/day, 39 weekday baseline samples/day)
+  // 2. Chunked /pools/multi snapshot for ALL active pools every 5 minutes (aligns with 5m candle grid & avoids 5x weekend scan bloat)
   const byAddr = new Map<string, DbPool>(pools.map((p) => [p.pool_address, p]));
   const snaps: DbPoolSnapshot[] = [];
-  if (minuteBucket % 10 === 0) {
+  if (minuteBucket % 5 === 0) {
     for (let i = 0; i < pools.length; i += 30) {
       const chunk = pools.slice(i, i + 30);
       const addrs = chunk.map((p) => p.pool_address).join(',');
@@ -439,29 +439,52 @@ export async function runCronIngestion(
     await store.insertSnapshotsBatch(snaps);
   }
 
-  // 3. Rotating slice of 4 pools every 2 minutes (full 23-pool sweep every 12 min; limit=6 covers 30 min -> zero candle gaps)
+  // Load sessions once (used for priority cadence check + settlement lifecycle below)
+  const allSessions = await store.getSessions();
+  const hasSettlingSession = allSessions.some((s) => s.status === 'settling');
+  const isHighPriorityWindow = Boolean(clock.activeClosure) || hasSettlingSession;
+  const ohlcvCadence = isHighPriorityWindow ? 1 : 3;
+
+  // 3. Activity-aware rotating slice of 5 pools: every 1m off-hours/settling (every 3m quiet afternoon);
+  //    skips idle pools (tx_count_5m === 0) except on every 3rd pool visit (~14m safety sweep; limit=12 covers 60m)
   const candlesToUpsert: OhlcvCandle[] = [];
   const printsToInsert: SwapPrint[] = [];
-  if (minuteBucket % 2 === 0) {
-    const sliceSize = 4;
-    const startIdx = (Math.floor(minuteBucket / 2) * sliceSize) % pools.length;
-    const slicePools: DbPool[] = [];
-    for (let i = 0; i < Math.min(sliceSize, pools.length); i++) {
-      slicePools.push(pools[(startIdx + i) % pools.length]);
-    }
+  let skippedIdlePools = 0;
+  if (minuteBucket % ohlcvCadence === 0) {
+    const sliceSize = 5;
+    const tickIndex = Math.floor(minuteBucket / ohlcvCadence);
+    const baseSlot = tickIndex * sliceSize;
+
+    const latestSnaps =
+      snaps.length > 0
+        ? new Map(snaps.map((s) => [s.pool_address, s]))
+        : await store.getLatestSnapshotsAllPools();
 
     const activeSessionId = clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
     const refMap = new Map(
       (await store.getReferencePrices(activeSessionId)).map((r) => [r.ticker, r.close_usd])
     );
 
-    for (const pool of slicePools) {
+    for (let i = 0; i < Math.min(sliceSize, pools.length); i++) {
+      const slot = baseSlot + i;
+      const pool = pools[slot % pools.length];
+      const visitNumber = Math.floor(slot / pools.length);
+      const lastSnap = latestSnaps.get(pool.pool_address);
+      const isSnapFresh = lastSnap !== undefined && nowTs - lastSnap.ts <= 600;
+      const hasRecentTx = !isSnapFresh || (lastSnap.tx_count_5m ?? 0) > 0;
+      const isSafetySweep = visitNumber % 3 === 0;
+
+      if (!hasRecentTx && !isSafetySweep) {
+        skippedIdlePools += 1;
+        continue;
+      }
+
       const ohlcv = await cgFetch<{
         data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } };
       }>(
         env.COINGECKO_REST_BASE,
         apiKey,
-        `/onchain/networks/solana/pools/${pool.pool_address}/ohlcv/minute?aggregate=5&limit=6&currency=usd&token=${pool.mint_address}`,
+        `/onchain/networks/solana/pools/${pool.pool_address}/ohlcv/minute?aggregate=5&limit=12&currency=usd&token=${pool.mint_address}`,
         cgCounters
       );
       for (const row of ohlcv?.data?.attributes?.ohlcv_list ?? []) {
@@ -483,11 +506,11 @@ export async function runCronIngestion(
       const trades = await cgFetch<{ data?: CgTrade[] }>(
         env.COINGECKO_REST_BASE,
         apiKey,
-        `/onchain/networks/solana/pools/${pool.pool_address}/trades?trade_volume_in_usd_greater_than=10`,
+        `/onchain/networks/solana/pools/${pool.pool_address}/trades?trade_volume_in_usd_greater_than=1`,
         cgCounters
       );
       const refClose = refMap.get(pool.ticker) ?? null;
-      for (const t of (trades?.data ?? []).slice(0, 40)) {
+      for (const t of (trades?.data ?? []).slice(0, 100)) {
         const a = t.attributes;
         if (a.is_anomalous) continue;
         const ts = Math.floor(Date.parse(a.block_timestamp) / 1000);
@@ -502,7 +525,7 @@ export async function runCronIngestion(
           !Number.isFinite(priceUsd) ||
           priceUsd <= 0 ||
           !Number.isFinite(volumeUsd) ||
-          volumeUsd < 10
+          volumeUsd < 1
         ) {
           continue;
         }
@@ -530,33 +553,26 @@ export async function runCronIngestion(
     await store.insertSwapPrintsBatch(printsToInsert);
   }
 
-  // 4. Rotating slice of 2 pools every 5 minutes: Live Jupiter /quote executable depth (all 23 pools ~hourly)
-  let validJup: DbJupiterDepth[] = [];
-  if (minuteBucket % 5 === 0) {
-    const jupStart = (Math.floor(minuteBucket / 5) * 2) % pools.length;
-    const jupSlice = [pools[jupStart], pools[(jupStart + 1) % pools.length]];
-    const jupResults = await Promise.all(jupSlice.map((p) => probeJupiterDepth(p, nowTs, regime)));
-    validJup = jupResults.filter((j): j is DbJupiterDepth => j !== null);
-    await store.insertJupiterDepthBatch(validJup);
-  }
+  // 4. Rotating slice of 2 pools every minute: Live Jupiter /quote executable depth (all 23 pools every ~12 min)
+  const jupStart = (minuteBucket * 2) % pools.length;
+  const jupSlice = [pools[jupStart], pools[(jupStart + 1) % pools.length]];
+  const jupResults = await Promise.all(jupSlice.map((p) => probeJupiterDepth(p, nowTs, regime)));
+  const validJup = jupResults.filter((j): j is DbJupiterDepth => j !== null);
+  await store.insertJupiterDepthBatch(validJup);
 
-  // 5. Rotating slice of 2 macro/equity 5m benchmarks (every 2m in REGULAR_HOURS, every 5m off-hours)
-  const benchCadence = regime === 'REGULAR_HOURS' ? 2 : 5;
-  if (minuteBucket % benchCadence === 0) {
-    const benchUniverse =
-      regime === 'REGULAR_HOURS'
-        ? instruments.map((i) => i.ticker)
-        : [...MACRO_BENCHMARK_SYMBOLS, ...instruments.map((i) => i.ticker)];
-    if (benchUniverse.length > 0) {
-      const bStart = (Math.floor(minuteBucket / benchCadence) * 2) % benchUniverse.length;
-      const bSyms = [benchUniverse[bStart], benchUniverse[(bStart + 1) % benchUniverse.length]];
-      const bBatches = await Promise.all(bSyms.map((sym) => fetchBenchmark5m(sym)));
-      await store.upsertBenchmarkCandlesBatch(bBatches.flat());
-    }
+  // 5. Rotating slice of 2 macro/equity 5m benchmarks every minute (full sweep every 7m regular / 9m off-hours)
+  const benchUniverse =
+    regime === 'REGULAR_HOURS'
+      ? instruments.map((i) => i.ticker)
+      : [...MACRO_BENCHMARK_SYMBOLS, ...instruments.map((i) => i.ticker)];
+  if (benchUniverse.length > 0) {
+    const bStart = (minuteBucket * 2) % benchUniverse.length;
+    const bSyms = [benchUniverse[bStart], benchUniverse[(bStart + 1) % benchUniverse.length]];
+    const bBatches = await Promise.all(bSyms.map((sym) => fetchBenchmark5m(sym)));
+    await store.upsertBenchmarkCandlesBatch(bBatches.flat());
   }
 
   // 6. Two-stage settlement: live -> settling (at open_ts + 300s, grace cap open_ts + 3600s) -> settled (at open_ts + 4h + 600s)
-  const allSessions = await store.getSessions();
   const readyToSettle = allSessions.filter(
     (s) => s.status === 'live' && nowTs >= s.open_ts + 300
   );
@@ -611,14 +627,14 @@ export async function runCronIngestion(
       await store.upsertSession(win, 'settled');
       await metrics.recomputeSession(win.sessionId);
       console.log(JSON.stringify({ event: 'session_settled', sessionId: win.sessionId }));
-    } else if (minuteBucket % 15 === 0) {
+    } else if (minuteBucket % 5 === 0) {
       await metrics.recomputeSession(win.sessionId);
     }
   }
 
-  // 7. Refresh active live session metrics every 10 minutes (GET /strip overlays live DO quotes sub-second) + Sunday 18:00 ET Pre-Futures RSS & Telegram digest + anomaly alerts
+  // 7. Refresh active live session metrics every 2 minutes + Sunday 18:00 ET Pre-Futures RSS & Telegram digest + anomaly alerts
   if (clock.activeClosure) {
-    if (minuteBucket % 10 === 0) {
+    if (minuteBucket % 2 === 0) {
       await metrics.recomputeSession(clock.activeClosure.sessionId);
       try {
         await checkAndPostMicrostructureAlerts(env, store, metrics, clock.activeClosure.sessionId);
@@ -671,7 +687,9 @@ export async function runCronIngestion(
       snapshots: snaps.length,
       candles: candlesToUpsert.length,
       prints: printsToInsert.length,
+      skippedIdlePools,
       jupiterProbes: validJup.length,
+      cgCalls: cgCounters.calls,
       activeSession: clock.activeClosure?.sessionId ?? null,
     })
   );
