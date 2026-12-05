@@ -1,10 +1,7 @@
 {
   "generatedAt": "2026-12-03T11:10:50.554Z",
   "network": "solana",
-  "issuers": [
-    "xstocks",
-    "backpack"
-  ],
+  "issuers": ["xstocks", "backpack"],
   "instruments": [
     {
       "ticker": "NVDA",

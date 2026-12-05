@@ -6,9 +6,9 @@ import type {
   PoolConfig,
   PoolsConfigFile,
 } from '@between-bells/shared';
+import { CoinGeckoRestClient } from '../src/coingecko/rest-client.js';
 import { loadConfig } from '../src/config.js';
 import { BetweenBellsDb } from '../src/db/database.js';
-import { CoinGeckoRestClient } from '../src/coingecko/rest-client.js';
 
 const TARGET_UNIVERSE: InstrumentConfig[] = [
   { ticker: 'NVDA', name: 'NVIDIA Corp.', exchange: 'NASDAQ', category: 'Tech' },
@@ -18,7 +18,12 @@ const TARGET_UNIVERSE: InstrumentConfig[] = [
   { ticker: 'GOOGL', name: 'Alphabet Inc.', exchange: 'NASDAQ', category: 'Tech' },
   { ticker: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', category: 'Tech' },
   { ticker: 'INTC', name: 'Intel Corp.', exchange: 'NASDAQ', category: 'Tech' },
-  { ticker: 'MSTR', name: 'Strategy (MicroStrategy)', exchange: 'NASDAQ', category: 'Crypto-Proxy' },
+  {
+    ticker: 'MSTR',
+    name: 'Strategy (MicroStrategy)',
+    exchange: 'NASDAQ',
+    category: 'Crypto-Proxy',
+  },
   { ticker: 'CRCL', name: 'Circle Internet Group', exchange: 'NYSE', category: 'Crypto-Proxy' },
   { ticker: 'COIN', name: 'Coinbase Global, Inc.', exchange: 'NASDAQ', category: 'Crypto-Proxy' },
   { ticker: 'HOOD', name: 'Robinhood Markets, Inc.', exchange: 'NASDAQ', category: 'Crypto-Proxy' },
@@ -29,11 +34,27 @@ const TARGET_UNIVERSE: InstrumentConfig[] = [
 
 // Explicit known CoinGecko IDs where symbol naming differs (e.g., SP500 -> spyx, Nasdaq -> qqqx)
 const EXPLICIT_TICKER_OVERRIDES: Record<string, string[]> = {
-  SPY: ['sp500-xstock', 'state-street-spdr-s-p-500-etf-trust-backpack-securities', 'spdr-s-p-500-etf-ondo-tokenized-etf'],
-  QQQ: ['nasdaq-xstock', 'invesco-qqq-trust-backpack-securities', 'invesco-qqq-etf-ondo-tokenized-etf'],
+  SPY: [
+    'sp500-xstock',
+    'state-street-spdr-s-p-500-etf-trust-backpack-securities',
+    'spdr-s-p-500-etf-ondo-tokenized-etf',
+  ],
+  QQQ: [
+    'nasdaq-xstock',
+    'invesco-qqq-trust-backpack-securities',
+    'invesco-qqq-etf-ondo-tokenized-etf',
+  ],
   GLD: ['gold-xstock', 'spdr-gold-shares-ondo-tokenized'],
-  MSTR: ['microstrategy-xstock', 'strategy-backpack-securities', 'microstrategy-ondo-tokenized-stock'],
-  GOOGL: ['alphabet-xstock', 'alphabet-backpack-securities', 'alphabet-class-a-ondo-tokenized-stock'],
+  MSTR: [
+    'microstrategy-xstock',
+    'strategy-backpack-securities',
+    'microstrategy-ondo-tokenized-stock',
+  ],
+  GOOGL: [
+    'alphabet-xstock',
+    'alphabet-backpack-securities',
+    'alphabet-class-a-ondo-tokenized-stock',
+  ],
   CRCL: ['circle-xstock', 'circle-internet-group-ondo-tokenized-stock'],
 };
 
@@ -106,7 +127,7 @@ async function run(): Promise<void> {
     });
 
     // Keep best candidate per issuer
-    const byIssuer = new Map<IssuerId, typeof matched[number]>();
+    const byIssuer = new Map<IssuerId, (typeof matched)[number]>();
     for (const c of matched) {
       const existing = byIssuer.get(c.issuer);
       if (!existing || c.vol24h > existing.vol24h) {
@@ -118,9 +139,7 @@ async function run(): Promise<void> {
 
     for (const coin of byIssuer.values()) {
       const poolResp = await cg.getTokenPools(coin.mint, 1);
-      const incMap = new Map(
-        (poolResp.included ?? []).map((item) => [item.id, item.attributes])
-      );
+      const incMap = new Map((poolResp.included ?? []).map((item) => [item.id, item.attributes]));
 
       const evaluated = (poolResp.data ?? [])
         .map((p) => {
@@ -140,16 +159,15 @@ async function run(): Promise<void> {
             (p.attributes.transactions?.h24?.buys ?? 0) +
             (p.attributes.transactions?.h24?.sells ?? 0);
           const spotPriceUsd = Number(
-            isBaseTarget
-              ? p.attributes.base_token_price_usd
-              : p.attributes.quote_token_price_usd
+            isBaseTarget ? p.attributes.base_token_price_usd : p.attributes.quote_token_price_usd
           );
           if (!Number.isFinite(spotPriceUsd) || spotPriceUsd <= 0) return null;
 
           const feePct = p.attributes.pool_fee_percentage
             ? Number(p.attributes.pool_fee_percentage)
             : null;
-          const poolFeeBps = feePct !== null && Number.isFinite(feePct) ? Math.round(feePct * 100) : 25;
+          const poolFeeBps =
+            feePct !== null && Number.isFinite(feePct) ? Math.round(feePct * 100) : 25;
 
           return {
             poolAddress: p.attributes.address,
@@ -217,7 +235,9 @@ async function run(): Promise<void> {
 
     // Price sanity check across issuers (guards against stock-split or stale mispriced pools >12% away)
     if (tickerCandidates.length >= 2) {
-      const sortedPx = [...tickerCandidates].sort((a, b) => b.pool.initialVolume24hUsd - a.pool.initialVolume24hUsd);
+      const sortedPx = [...tickerCandidates].sort(
+        (a, b) => b.pool.initialVolume24hUsd - a.pool.initialVolume24hUsd
+      );
       const anchorPx = sortedPx[0].spotPriceUsd;
       for (const item of tickerCandidates) {
         const dev = Math.abs(item.spotPriceUsd - anchorPx) / anchorPx;
@@ -271,7 +291,9 @@ async function run(): Promise<void> {
   db.deactivatePoolsNotIn(verifiedPools.map((p) => p.poolAddress));
 
   console.log(`\n[discover] Wrote ${config.poolsConfigPath}`);
-  console.log(`[discover] Verified ${verifiedPools.length} active Solana pools across ${instruments.length} tickers (${issuers.join(', ')})`);
+  console.log(
+    `[discover] Verified ${verifiedPools.length} active Solana pools across ${instruments.length} tickers (${issuers.join(', ')})`
+  );
   for (const inst of instruments) {
     const ps = verifiedPools.filter((p) => p.ticker === inst.ticker);
     const summary = ps

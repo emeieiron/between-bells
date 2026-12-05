@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
 import type { DossierResponse } from '@between-bells/shared';
+import { useEffect, useRef, useState } from 'react';
 import { renderEditorialCardCanvas } from '../lib/editorial-card';
 
 interface EditorialCardDialogProps {
@@ -130,7 +130,10 @@ export function EditorialCardDialog({
         >
           <div className="min-w-0">
             <span className="micro-label">Shareable Media Artifact · 1200×675 @ 2× DPI</span>
-            <h2 id="editorial-card-title" className="font-serif-editorial text-lg sm:text-xl font-semibold mt-0.5">
+            <h2
+              id="editorial-card-title"
+              className="font-serif-editorial text-lg sm:text-xl font-semibold mt-0.5"
+            >
               Editorial Card — {dossier.stripRow.ticker} ({dossier.session.label})
             </h2>
           </div>

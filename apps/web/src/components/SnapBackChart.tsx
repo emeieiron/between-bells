@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
 import type { DossierResponse } from '@between-bells/shared';
 import { getGlobalSessionWindows, getIssuerMeta } from '@between-bells/shared';
+import { useCallback, useMemo, useState } from 'react';
 import { formatBps, formatEtTime, formatUsd, formatUtcClock, regimeLabel } from '../lib/format';
 
 const W = 980;
@@ -20,12 +20,7 @@ interface SnapBackChartProps {
   onToggleBand: () => void;
 }
 
-export function SnapBackChart({
-  dossier,
-  theme,
-  showBand,
-  onToggleBand,
-}: SnapBackChartProps) {
+export function SnapBackChart({ dossier, theme, showBand, onToggleBand }: SnapBackChartProps) {
   const [yMode, setYMode] = useState<'bps' | 'usd'>('bps');
   const [showBenchmarks, setShowBenchmarks] = useState(true);
   const [showFriction, setShowFriction] = useState(false);
@@ -33,7 +28,8 @@ export function SnapBackChart({
 
   const { session, stripRow, series, benchmarks = [], noArbFrictionBps = null } = dossier;
   const hasBenchmarks = benchmarks.some((b) => b.points.length >= 2);
-  const halfFrictionBps = noArbFrictionBps !== null && noArbFrictionBps > 0 ? noArbFrictionBps / 2 : null;
+  const halfFrictionBps =
+    noArbFrictionBps !== null && noArbFrictionBps > 0 ? noArbFrictionBps / 2 : null;
 
   const bounds = useMemo(() => {
     if (series.length === 0) {
@@ -94,8 +90,7 @@ export function SnapBackChart({
   }, [series, session, stripRow, yMode, showBand, showBenchmarks, benchmarks]);
 
   const toX = useCallback(
-    (ts: number) =>
-      padL + ((ts - bounds.minTs) / Math.max(1, bounds.maxTs - bounds.minTs)) * plotW,
+    (ts: number) => padL + ((ts - bounds.minTs) / Math.max(1, bounds.maxTs - bounds.minTs)) * plotW,
     [bounds.minTs, bounds.maxTs]
   );
   const toY = useCallback(
@@ -199,8 +194,12 @@ export function SnapBackChart({
       const yVal = yMode === 'bps' ? -pt.bandBps : refClose * (1 - pt.bandBps / 10_000);
       return [toX(pt.ts), toY(yVal)] as const;
     });
-    const upperD = upper.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const lowerD = lower.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const upperD = upper
+      .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
+      .join(' ');
+    const lowerD = lower
+      .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
+      .join(' ');
     const fillD =
       upperD +
       ' ' +
@@ -215,7 +214,9 @@ export function SnapBackChart({
   // Continuous UTC-time Global Session Rails (never vanish or falsely bridge across sparse weekend candles!)
   const sessionRails = useMemo(() => {
     const stepSec = 900; // 15-minute continuous grid
-    const buildContinuous = (pick: (win: ReturnType<typeof getGlobalSessionWindows>) => boolean) => {
+    const buildContinuous = (
+      pick: (win: ReturnType<typeof getGlobalSessionWindows>) => boolean
+    ) => {
       const segs: Array<{ x1: number; x2: number }> = [];
       let startX: number | null = null;
       let lastX = padL;
@@ -252,14 +253,13 @@ export function SnapBackChart({
     return { ts, x: toX(ts) };
   });
 
-  const hoveredPoint = hoverIdx !== null ? series[hoverIdx] ?? null : null;
+  const hoveredPoint = hoverIdx !== null ? (series[hoverIdx] ?? null) : null;
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (series.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = ((e.clientX - rect.left) / rect.width) * W;
-    const targetTs =
-      bounds.minTs + ((relX - padL) / plotW) * (bounds.maxTs - bounds.minTs);
+    const targetTs = bounds.minTs + ((relX - padL) / plotW) * (bounds.maxTs - bounds.minTs);
     let lo = 0;
     let hi = series.length - 1;
     while (lo < hi) {
@@ -306,8 +306,7 @@ export function SnapBackChart({
       : null;
 
   const primaryPreOpenY =
-    stripRow.issuers[0]?.preOpenPriceUsd !== null &&
-    stripRow.issuers[0]?.preOpenDriftBps !== null
+    stripRow.issuers[0]?.preOpenPriceUsd !== null && stripRow.issuers[0]?.preOpenDriftBps !== null
       ? toY(
           yMode === 'bps'
             ? stripRow.issuers[0].preOpenDriftBps!
@@ -320,11 +319,15 @@ export function SnapBackChart({
 
   const frictionTopY =
     showFriction && halfFrictionBps !== null
-      ? toY(yMode === 'bps' ? halfFrictionBps : stripRow.refCloseUsd * (1 + halfFrictionBps / 10_000))
+      ? toY(
+          yMode === 'bps' ? halfFrictionBps : stripRow.refCloseUsd * (1 + halfFrictionBps / 10_000)
+        )
       : null;
   const frictionBotY =
     showFriction && halfFrictionBps !== null
-      ? toY(yMode === 'bps' ? -halfFrictionBps : stripRow.refCloseUsd * (1 - halfFrictionBps / 10_000))
+      ? toY(
+          yMode === 'bps' ? -halfFrictionBps : stripRow.refCloseUsd * (1 - halfFrictionBps / 10_000)
+        )
       : null;
 
   return (
@@ -339,7 +342,9 @@ export function SnapBackChart({
       {/* Chart Header & Controls */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="micro-label">Snap-Back Trajectory · 5m Solana OHLCV (dashed = forward-fill)</span>
+          <span className="micro-label">
+            Snap-Back Trajectory · 5m Solana OHLCV (dashed = forward-fill)
+          </span>
           <div className="mt-1 flex flex-wrap items-center gap-4 text-xs font-mono-tabular">
             {issuerPaths.map((p) => (
               <span key={p.issuer} className="inline-flex items-center gap-1.5">
@@ -348,7 +353,11 @@ export function SnapBackChart({
               </span>
             ))}
             {benchmarkPaths.map((b) => (
-              <span key={b.symbol} className="inline-flex items-center gap-1.5" style={{ color: b.color }}>
+              <span
+                key={b.symbol}
+                className="inline-flex items-center gap-1.5"
+                style={{ color: b.color }}
+              >
                 <span
                   className="inline-block h-0.5 w-4 border-t border-dotted"
                   style={{ borderColor: b.color }}
@@ -369,7 +378,10 @@ export function SnapBackChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+          <div
+            className="inline-flex border"
+            style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}
+          >
             <button
               type="button"
               onClick={() => setYMode('bps')}
@@ -482,7 +494,10 @@ export function SnapBackChart({
                     {q.isForwardFilled ? (
                       <span style={{ color: 'var(--ink-faint)' }}> ffill</span>
                     ) : (
-                      <span style={{ color: 'var(--ink-faint)' }}> {formatUsd(q.volumeUsd, true)}</span>
+                      <span style={{ color: 'var(--ink-faint)' }}>
+                        {' '}
+                        {formatUsd(q.volumeUsd, true)}
+                      </span>
                     )}
                   </span>
                 );
@@ -495,10 +510,18 @@ export function SnapBackChart({
             </div>
           </>
         ) : (
-          <div className="flex w-full flex-wrap items-center justify-between gap-2" style={{ color: 'var(--ink-muted)' }}>
+          <div
+            className="flex w-full flex-wrap items-center justify-between gap-2"
+            style={{ color: 'var(--ink-muted)' }}
+          >
             <span>
-              <span className="hidden sm:inline">Move pointer or focus chart + use ←/→ arrow keys to inspect 5m intervals, volume, and global sessions.</span>
-              <span className="sm:hidden">Swipe chart horizontally or tap any interval to inspect marks &amp; volume.</span>
+              <span className="hidden sm:inline">
+                Move pointer or focus chart + use ←/→ arrow keys to inspect 5m intervals, volume,
+                and global sessions.
+              </span>
+              <span className="sm:hidden">
+                Swipe chart horizontally or tap any interval to inspect marks &amp; volume.
+              </span>
             </span>
             <span className="shrink-0">
               {series.length} bars{hasTrueDark ? ' · True Dark shaded' : ' · CME futures open'}
@@ -532,366 +555,385 @@ export function SnapBackChart({
             role="application"
             aria-label={`Interactive Snap-Back chart for ${stripRow.ticker} during ${session.label}. Use Left and Right arrow keys to scrub intervals.`}
           >
-          <defs>
-            <pattern
-              id="dark-window-hatch"
-              width="8"
-              height="8"
-              patternTransform="rotate(45 0 0)"
-              patternUnits="userSpaceOnUse"
-            >
-              <line x1="0" y1="0" x2="0" y2="8" stroke="var(--ink)" strokeOpacity="0.08" strokeWidth="1.5" />
-            </pattern>
-          </defs>
-
-          {/* True Dark Window Hatch Shading (ONLY when CME futures + Wall St are genuinely closed) */}
-          {darkWidth > 2 && (
-            <g>
-              <rect
-                x={darkX1}
-                y={padT}
-                width={darkWidth}
-                height={plotH}
-                fill="url(#dark-window-hatch)"
-              />
-              {darkWidth >= 70 && (
-                <text
-                  x={(darkX1 + darkX2) / 2}
-                  y={padT + 13}
-                  textAnchor="middle"
-                  fontSize="9.5"
-                  fontFamily="var(--font-mono)"
-                  fill="var(--ink-faint)"
-                >
-                  {darkWidth >= 230 ? 'TRUE DARK WINDOW (WALL ST & FUTURES CLOSED)' : 'TRUE DARK'}
-                </text>
-              )}
-            </g>
-          )}
-
-          {/* Subtle 5m Volume Histogram Bars along bottom 18% of plot */}
-          {series.map((pt) => {
-            const barVol = Object.values(pt.issuers).reduce((acc, q) => acc + q.volumeUsd, 0);
-            if (barVol <= 0) return null;
-            const h = Math.max(1.5, (barVol / bounds.maxVol) * (plotH * 0.18));
-            const x = toX(pt.ts);
-            return (
-              <rect
-                key={`v-${pt.ts}`}
-                x={x - 1.5}
-                y={padT + plotH - h}
-                width={3}
-                height={h}
-                fill="var(--ink)"
-                fillOpacity={0.12}
-              />
-            );
-          })}
-
-          {/* Horizontal Gridlines & Y-Axis Labels */}
-          {yTicks.map((t) => (
-            <g key={`yt-${t.v.toFixed(4)}`}>
-              <line
-                x1={padL}
-                y1={t.y}
-                x2={padL + plotW}
-                y2={t.y}
-                stroke="var(--rule)"
-                strokeWidth={0.75}
-              />
-              <text
-                x={padL - 8}
-                y={t.y + 3.5}
-                textAnchor="end"
-                fontSize="10"
-                fontFamily="var(--font-mono)"
-                fill="var(--ink-muted)"
+            <defs>
+              <pattern
+                id="dark-window-hatch"
+                width="8"
+                height="8"
+                patternTransform="rotate(45 0 0)"
+                patternUnits="userSpaceOnUse"
               >
-                {yMode === 'bps'
-                  ? `${t.v > 0 ? '+' : ''}${Math.round(t.v)}`
-                  : `$${t.v.toFixed(t.v >= 100 ? 1 : 2)}`}
-              </text>
-            </g>
-          ))}
-
-          {/* Optional No-Arbitrage Friction Band (±half round-trip cost) */}
-          {frictionTopY !== null && frictionBotY !== null && (
-            <rect
-              x={padL}
-              y={Math.max(padT, frictionTopY)}
-              width={plotW}
-              height={Math.max(2, Math.min(padT + plotH, frictionBotY) - Math.max(padT, frictionTopY))}
-              fill="var(--ink)"
-              fillOpacity={0.07}
-            />
-          )}
-
-          {/* Prior Close Reference Anchor Line */}
-          <line
-            x1={padL}
-            y1={zeroY}
-            x2={padL + plotW}
-            y2={zeroY}
-            stroke="var(--rule-strong)"
-            strokeDasharray="4 4"
-            strokeWidth={1}
-          />
-          <rect
-            x={padL + 6}
-            y={priorCloseLabelY}
-            width={166}
-            height={14}
-            rx={1}
-            fill="var(--surface)"
-            fillOpacity={0.9}
-          />
-          <text
-            x={padL + 10}
-            y={priorCloseLabelY + 10.5}
-            fontSize="9"
-            fontFamily="var(--font-mono)"
-            fill="var(--ink-muted)"
-          >
-            PRIOR CLOSE {formatUsd(stripRow.refCloseUsd)} (0)
-          </text>
-
-          {/* Prior Close Vertical Rule */}
-          {closeX >= padL && closeX <= padL + plotW && (
-            <line
-              x1={closeX}
-              y1={padT}
-              x2={closeX}
-              y2={padT + plotH}
-              stroke="var(--rule)"
-              strokeDasharray="2 3"
-              strokeWidth={1}
-            />
-          )}
-
-          {/* Optional ±1σ Expanding Volatility Corridor */}
-          {showBand && bandGeometry && (
-            <g>
-              <path d={bandGeometry.fillD} fill="var(--amber)" fillOpacity={0.09} />
-              <path
-                d={bandGeometry.upperD}
-                fill="none"
-                stroke="var(--amber)"
-                strokeDasharray="3 3"
-                strokeWidth={1}
-                opacity={0.75}
-              />
-              <path
-                d={bandGeometry.lowerD}
-                fill="none"
-                stroke="var(--amber)"
-                strokeDasharray="3 3"
-                strokeWidth={1}
-                opacity={0.75}
-              />
-            </g>
-          )}
-
-          {/* Cross-Issuer Spread Fill */}
-          {spreadAreaPath && (
-            <path d={spreadAreaPath} fill="var(--amber)" fillOpacity={0.1} />
-          )}
-
-          {/* Macro & Extended-Hours Benchmark Overlay Curves */}
-          {benchmarkPaths.map((b) => (
-            <path
-              key={b.symbol}
-              d={b.d}
-              fill="none"
-              stroke={b.color}
-              strokeWidth={1.5}
-              strokeDasharray={b.kind === 'extended_hours' ? '4 2' : '2 3'}
-              opacity={0.82}
-            />
-          ))}
-
-          {/* Issuer Polylines: solid traded segments + dashed muted forward-filled segments */}
-          {issuerPaths.map((p) => (
-            <g key={p.issuer}>
-              {p.ffillD && (
-                <path
-                  d={p.ffillD}
-                  fill="none"
-                  stroke={p.color}
-                  strokeWidth={1.5}
-                  strokeDasharray="3 3"
-                  opacity={0.48}
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="8"
+                  stroke="var(--ink)"
+                  strokeOpacity="0.08"
+                  strokeWidth="1.5"
                 />
-              )}
-              {p.tradedD && (
-                <path
-                  d={p.tradedD}
-                  fill="none"
-                  stroke={p.color}
-                  strokeWidth={2}
-                  strokeLinejoin="round"
+              </pattern>
+            </defs>
+
+            {/* True Dark Window Hatch Shading (ONLY when CME futures + Wall St are genuinely closed) */}
+            {darkWidth > 2 && (
+              <g>
+                <rect
+                  x={darkX1}
+                  y={padT}
+                  width={darkWidth}
+                  height={plotH}
+                  fill="url(#dark-window-hatch)"
                 />
-              )}
-            </g>
-          ))}
-
-          {/* Official NYSE/Nasdaq Opening Rule, Marker & Snap-Back Bracket */}
-          {showOpenRule && (
-            <g>
-              <line
-                x1={openX}
-                y1={padT}
-                x2={openX}
-                y2={padT + plotH}
-                stroke="var(--rule-strong)"
-                strokeWidth={1.5}
-              />
-              <text
-                x={Math.min(openX + 6, padL + plotW - 92)}
-                y={padT + 13}
-                fontSize="9.5"
-                fontWeight="600"
-                fontFamily="var(--font-mono)"
-                fill="var(--ink)"
-              >
-                NYSE OPEN 09:30
-              </text>
-
-              {officialOpenY !== null &&
-                primaryPreOpenY !== null &&
-                Math.abs(officialOpenY - primaryPreOpenY) > 6 && (
-                  <g>
-                    <line
-                      x1={openX - 5}
-                      y1={primaryPreOpenY}
-                      x2={openX - 5}
-                      y2={officialOpenY}
-                      stroke="var(--negative)"
-                      strokeWidth={2.5}
-                    />
-                    {stripRow.realizedTlpBps !== null && stripRow.realizedTlpBps > 0 && (
-                      <g>
-                        <rect
-                          x={tlpBadgeX}
-                          y={Math.max(padT + 2, Math.min(padT + plotH - 18, (primaryPreOpenY + officialOpenY) / 2 - 9))}
-                          width={80}
-                          height={16}
-                          rx={2}
-                          fill="var(--surface)"
-                          stroke="var(--negative)"
-                          strokeWidth={0.9}
-                        />
-                        <text
-                          x={tlpBadgeX + 40}
-                          y={Math.max(padT + 13.5, Math.min(padT + plotH - 6.5, (primaryPreOpenY + officialOpenY) / 2 + 2.5))}
-                          textAnchor="middle"
-                          fontSize="9.5"
-                          fontWeight="600"
-                          fontFamily="var(--font-mono)"
-                          fill="var(--negative)"
-                        >
-                          TLP {Math.round(stripRow.realizedTlpBps)} bps
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                )}
-
-              {officialOpenY !== null && (
-                <g>
-                  <circle cx={openX} cy={officialOpenY} r={5.5} fill="var(--ink)" />
-                  <circle cx={openX} cy={officialOpenY} r={2.2} fill="var(--surface)" />
-                </g>
-              )}
-            </g>
-          )}
-
-          {/* Crosshair Hover Line & Dots */}
-          {hoveredPoint && (
-            <g>
-              <line
-                x1={toX(hoveredPoint.ts)}
-                y1={padT}
-                x2={toX(hoveredPoint.ts)}
-                y2={padT + plotH + RAIL_H - 8}
-                stroke="var(--ink-muted)"
-                strokeDasharray="2 2"
-                strokeWidth={1}
-              />
-              {stripRow.issuers.map((iss) => {
-                const q = hoveredPoint.issuers[iss.issuer];
-                if (!q) return null;
-                const meta = getIssuerMeta(iss.issuer);
-                const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
-                return (
-                  <circle
-                    key={iss.issuer}
-                    cx={toX(hoveredPoint.ts)}
-                    cy={toY(yMode === 'bps' ? q.driftBps : q.priceUsd)}
-                    r={4.2}
-                    fill={color}
-                    stroke="var(--surface)"
-                    strokeWidth={1.5}
-                  />
-                );
-              })}
-            </g>
-          )}
-
-          {/* X-Axis Timestamps */}
-          {xTicks.map((t, i) => (
-            <text
-              key={`xt-${t.ts}`}
-              x={t.x}
-              y={H - 8}
-              textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
-              fontSize="9.5"
-              fontFamily="var(--font-mono)"
-              fill="var(--ink-muted)"
-            >
-              {formatEtTime(t.ts)}
-            </text>
-          ))}
-
-          {/* Continuous Global Circadian Session Rail (Borjigin & He Fig. 1) */}
-          <g transform={`translate(0, ${H + 4})`}>
-            <line x1={padL} y1={0} x2={padL + plotW} y2={0} stroke="var(--rule)" strokeWidth={1} />
-            {sessionRails.map((rail, idx) => {
-              const ry = 8 + idx * 13;
-              return (
-                <g key={rail.id}>
+                {darkWidth >= 70 && (
                   <text
-                    x={padL - 8}
-                    y={ry + 6.5}
-                    textAnchor="end"
-                    fontSize="8.5"
+                    x={(darkX1 + darkX2) / 2}
+                    y={padT + 13}
+                    textAnchor="middle"
+                    fontSize="9.5"
                     fontFamily="var(--font-mono)"
                     fill="var(--ink-faint)"
                   >
-                    {rail.label}
+                    {darkWidth >= 230 ? 'TRUE DARK WINDOW (WALL ST & FUTURES CLOSED)' : 'TRUE DARK'}
                   </text>
-                  <rect
-                    x={padL}
-                    y={ry}
-                    width={plotW}
-                    height={7}
-                    fill="var(--surface-subtle)"
-                  />
-                  {rail.segs.map((s) => (
-                    <rect
-                      key={`${rail.id}-${s.x1.toFixed(1)}-${s.x2.toFixed(1)}`}
-                      x={s.x1}
-                      y={ry}
-                      width={s.x2 - s.x1}
-                      height={7}
-                      fill="var(--ink)"
-                      fillOpacity={idx === 0 ? 0.42 : idx === 1 ? 0.28 : 0.18}
-                    />
-                  ))}
-                </g>
+                )}
+              </g>
+            )}
+
+            {/* Subtle 5m Volume Histogram Bars along bottom 18% of plot */}
+            {series.map((pt) => {
+              const barVol = Object.values(pt.issuers).reduce((acc, q) => acc + q.volumeUsd, 0);
+              if (barVol <= 0) return null;
+              const h = Math.max(1.5, (barVol / bounds.maxVol) * (plotH * 0.18));
+              const x = toX(pt.ts);
+              return (
+                <rect
+                  key={`v-${pt.ts}`}
+                  x={x - 1.5}
+                  y={padT + plotH - h}
+                  width={3}
+                  height={h}
+                  fill="var(--ink)"
+                  fillOpacity={0.12}
+                />
               );
             })}
-          </g>
-        </svg>
+
+            {/* Horizontal Gridlines & Y-Axis Labels */}
+            {yTicks.map((t) => (
+              <g key={`yt-${t.v.toFixed(4)}`}>
+                <line
+                  x1={padL}
+                  y1={t.y}
+                  x2={padL + plotW}
+                  y2={t.y}
+                  stroke="var(--rule)"
+                  strokeWidth={0.75}
+                />
+                <text
+                  x={padL - 8}
+                  y={t.y + 3.5}
+                  textAnchor="end"
+                  fontSize="10"
+                  fontFamily="var(--font-mono)"
+                  fill="var(--ink-muted)"
+                >
+                  {yMode === 'bps'
+                    ? `${t.v > 0 ? '+' : ''}${Math.round(t.v)}`
+                    : `$${t.v.toFixed(t.v >= 100 ? 1 : 2)}`}
+                </text>
+              </g>
+            ))}
+
+            {/* Optional No-Arbitrage Friction Band (±half round-trip cost) */}
+            {frictionTopY !== null && frictionBotY !== null && (
+              <rect
+                x={padL}
+                y={Math.max(padT, frictionTopY)}
+                width={plotW}
+                height={Math.max(
+                  2,
+                  Math.min(padT + plotH, frictionBotY) - Math.max(padT, frictionTopY)
+                )}
+                fill="var(--ink)"
+                fillOpacity={0.07}
+              />
+            )}
+
+            {/* Prior Close Reference Anchor Line */}
+            <line
+              x1={padL}
+              y1={zeroY}
+              x2={padL + plotW}
+              y2={zeroY}
+              stroke="var(--rule-strong)"
+              strokeDasharray="4 4"
+              strokeWidth={1}
+            />
+            <rect
+              x={padL + 6}
+              y={priorCloseLabelY}
+              width={166}
+              height={14}
+              rx={1}
+              fill="var(--surface)"
+              fillOpacity={0.9}
+            />
+            <text
+              x={padL + 10}
+              y={priorCloseLabelY + 10.5}
+              fontSize="9"
+              fontFamily="var(--font-mono)"
+              fill="var(--ink-muted)"
+            >
+              PRIOR CLOSE {formatUsd(stripRow.refCloseUsd)} (0)
+            </text>
+
+            {/* Prior Close Vertical Rule */}
+            {closeX >= padL && closeX <= padL + plotW && (
+              <line
+                x1={closeX}
+                y1={padT}
+                x2={closeX}
+                y2={padT + plotH}
+                stroke="var(--rule)"
+                strokeDasharray="2 3"
+                strokeWidth={1}
+              />
+            )}
+
+            {/* Optional ±1σ Expanding Volatility Corridor */}
+            {showBand && bandGeometry && (
+              <g>
+                <path d={bandGeometry.fillD} fill="var(--amber)" fillOpacity={0.09} />
+                <path
+                  d={bandGeometry.upperD}
+                  fill="none"
+                  stroke="var(--amber)"
+                  strokeDasharray="3 3"
+                  strokeWidth={1}
+                  opacity={0.75}
+                />
+                <path
+                  d={bandGeometry.lowerD}
+                  fill="none"
+                  stroke="var(--amber)"
+                  strokeDasharray="3 3"
+                  strokeWidth={1}
+                  opacity={0.75}
+                />
+              </g>
+            )}
+
+            {/* Cross-Issuer Spread Fill */}
+            {spreadAreaPath && <path d={spreadAreaPath} fill="var(--amber)" fillOpacity={0.1} />}
+
+            {/* Macro & Extended-Hours Benchmark Overlay Curves */}
+            {benchmarkPaths.map((b) => (
+              <path
+                key={b.symbol}
+                d={b.d}
+                fill="none"
+                stroke={b.color}
+                strokeWidth={1.5}
+                strokeDasharray={b.kind === 'extended_hours' ? '4 2' : '2 3'}
+                opacity={0.82}
+              />
+            ))}
+
+            {/* Issuer Polylines: solid traded segments + dashed muted forward-filled segments */}
+            {issuerPaths.map((p) => (
+              <g key={p.issuer}>
+                {p.ffillD && (
+                  <path
+                    d={p.ffillD}
+                    fill="none"
+                    stroke={p.color}
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                    opacity={0.48}
+                  />
+                )}
+                {p.tradedD && (
+                  <path
+                    d={p.tradedD}
+                    fill="none"
+                    stroke={p.color}
+                    strokeWidth={2}
+                    strokeLinejoin="round"
+                  />
+                )}
+              </g>
+            ))}
+
+            {/* Official NYSE/Nasdaq Opening Rule, Marker & Snap-Back Bracket */}
+            {showOpenRule && (
+              <g>
+                <line
+                  x1={openX}
+                  y1={padT}
+                  x2={openX}
+                  y2={padT + plotH}
+                  stroke="var(--rule-strong)"
+                  strokeWidth={1.5}
+                />
+                <text
+                  x={Math.min(openX + 6, padL + plotW - 92)}
+                  y={padT + 13}
+                  fontSize="9.5"
+                  fontWeight="600"
+                  fontFamily="var(--font-mono)"
+                  fill="var(--ink)"
+                >
+                  NYSE OPEN 09:30
+                </text>
+
+                {officialOpenY !== null &&
+                  primaryPreOpenY !== null &&
+                  Math.abs(officialOpenY - primaryPreOpenY) > 6 && (
+                    <g>
+                      <line
+                        x1={openX - 5}
+                        y1={primaryPreOpenY}
+                        x2={openX - 5}
+                        y2={officialOpenY}
+                        stroke="var(--negative)"
+                        strokeWidth={2.5}
+                      />
+                      {stripRow.realizedTlpBps !== null && stripRow.realizedTlpBps > 0 && (
+                        <g>
+                          <rect
+                            x={tlpBadgeX}
+                            y={Math.max(
+                              padT + 2,
+                              Math.min(padT + plotH - 18, (primaryPreOpenY + officialOpenY) / 2 - 9)
+                            )}
+                            width={80}
+                            height={16}
+                            rx={2}
+                            fill="var(--surface)"
+                            stroke="var(--negative)"
+                            strokeWidth={0.9}
+                          />
+                          <text
+                            x={tlpBadgeX + 40}
+                            y={Math.max(
+                              padT + 13.5,
+                              Math.min(
+                                padT + plotH - 6.5,
+                                (primaryPreOpenY + officialOpenY) / 2 + 2.5
+                              )
+                            )}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            fontWeight="600"
+                            fontFamily="var(--font-mono)"
+                            fill="var(--negative)"
+                          >
+                            TLP {Math.round(stripRow.realizedTlpBps)} bps
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  )}
+
+                {officialOpenY !== null && (
+                  <g>
+                    <circle cx={openX} cy={officialOpenY} r={5.5} fill="var(--ink)" />
+                    <circle cx={openX} cy={officialOpenY} r={2.2} fill="var(--surface)" />
+                  </g>
+                )}
+              </g>
+            )}
+
+            {/* Crosshair Hover Line & Dots */}
+            {hoveredPoint && (
+              <g>
+                <line
+                  x1={toX(hoveredPoint.ts)}
+                  y1={padT}
+                  x2={toX(hoveredPoint.ts)}
+                  y2={padT + plotH + RAIL_H - 8}
+                  stroke="var(--ink-muted)"
+                  strokeDasharray="2 2"
+                  strokeWidth={1}
+                />
+                {stripRow.issuers.map((iss) => {
+                  const q = hoveredPoint.issuers[iss.issuer];
+                  if (!q) return null;
+                  const meta = getIssuerMeta(iss.issuer);
+                  const color = theme === 'dark' ? meta.colorInk : meta.colorPaper;
+                  return (
+                    <circle
+                      key={iss.issuer}
+                      cx={toX(hoveredPoint.ts)}
+                      cy={toY(yMode === 'bps' ? q.driftBps : q.priceUsd)}
+                      r={4.2}
+                      fill={color}
+                      stroke="var(--surface)"
+                      strokeWidth={1.5}
+                    />
+                  );
+                })}
+              </g>
+            )}
+
+            {/* X-Axis Timestamps */}
+            {xTicks.map((t, i) => (
+              <text
+                key={`xt-${t.ts}`}
+                x={t.x}
+                y={H - 8}
+                textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
+                fontSize="9.5"
+                fontFamily="var(--font-mono)"
+                fill="var(--ink-muted)"
+              >
+                {formatEtTime(t.ts)}
+              </text>
+            ))}
+
+            {/* Continuous Global Circadian Session Rail (Borjigin & He Fig. 1) */}
+            <g transform={`translate(0, ${H + 4})`}>
+              <line
+                x1={padL}
+                y1={0}
+                x2={padL + plotW}
+                y2={0}
+                stroke="var(--rule)"
+                strokeWidth={1}
+              />
+              {sessionRails.map((rail, idx) => {
+                const ry = 8 + idx * 13;
+                return (
+                  <g key={rail.id}>
+                    <text
+                      x={padL - 8}
+                      y={ry + 6.5}
+                      textAnchor="end"
+                      fontSize="8.5"
+                      fontFamily="var(--font-mono)"
+                      fill="var(--ink-faint)"
+                    >
+                      {rail.label}
+                    </text>
+                    <rect x={padL} y={ry} width={plotW} height={7} fill="var(--surface-subtle)" />
+                    {rail.segs.map((s) => (
+                      <rect
+                        key={`${rail.id}-${s.x1.toFixed(1)}-${s.x2.toFixed(1)}`}
+                        x={s.x1}
+                        y={ry}
+                        width={s.x2 - s.x1}
+                        height={7}
+                        fill="var(--ink)"
+                        fillOpacity={idx === 0 ? 0.42 : idx === 1 ? 0.28 : 0.18}
+                      />
+                    ))}
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
         </section>
       )}
     </div>

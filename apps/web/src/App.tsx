@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   IntradayBasisResponse,
   RwaEcosystemResponse,
@@ -9,8 +8,9 @@ import type {
   SwapPrint,
   TermStructureBucket,
 } from '@between-bells/shared';
-import { api, subscribeLiveStream } from './lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MarketClock } from './components/MarketClock';
+import { api, subscribeLiveStream } from './lib/api';
 import { HomePage } from './pages/HomePage';
 import { TickerDossierPage } from './pages/TickerDossierPage';
 
@@ -278,18 +278,27 @@ export function App() {
               changed = true;
               const basisBps =
                 r.wallStPriceUsd && r.wallStPriceUsd > 0
-                  ? Math.round(((ev.priceUsd - r.wallStPriceUsd) / r.wallStPriceUsd) * 10_000 * 100) / 100
+                  ? Math.round(
+                      ((ev.priceUsd - r.wallStPriceUsd) / r.wallStPriceUsd) * 10_000 * 100
+                    ) / 100
                   : iss.basisBps;
               return { ...iss, priceUsd: Math.round(ev.priceUsd * 10000) / 10000, basisBps };
             });
             if (!changed) return r;
-            const px = issuers.map((i) => i.priceUsd).filter((p): p is number => p !== null && p > 0);
+            const px = issuers
+              .map((i) => i.priceUsd)
+              .filter((p): p is number => p !== null && p > 0);
             const ref = r.wallStPriceUsd ?? px[0] ?? 0;
             const disp =
               px.length >= 2 && ref > 0
                 ? Math.round(((Math.max(...px) - Math.min(...px)) / ref) * 10_000 * 100) / 100
                 : null;
-            return { ...r, issuers, primaryBasisBps: issuers[0]?.basisBps ?? r.primaryBasisBps, liveDispersionBps: disp };
+            return {
+              ...r,
+              issuers,
+              primaryBasisBps: issuers[0]?.basisBps ?? r.primaryBasisBps,
+              liveDispersionBps: disp,
+            };
           });
           return changed ? { ...prev, asOfTs: ev.ts, rows: nextRows } : prev;
         });
@@ -303,7 +312,8 @@ export function App() {
               if (iss.poolAddress !== ev.poolAddress) return iss;
               changed = true;
               const driftBps =
-                Math.round(((ev.priceUsd - row.refCloseUsd) / row.refCloseUsd) * 10_000 * 100) / 100;
+                Math.round(((ev.priceUsd - row.refCloseUsd) / row.refCloseUsd) * 10_000 * 100) /
+                100;
               const nextReserveUsd =
                 ev.reserveUsd !== null && Number.isFinite(ev.reserveUsd) && ev.reserveUsd > 0
                   ? Math.round(ev.reserveUsd)
@@ -326,7 +336,9 @@ export function App() {
               .filter((p): p is number => p !== null && p > 0);
             const liveDisp =
               px.length >= 2
-                ? Math.round(((Math.max(...px) - Math.min(...px)) / row.refCloseUsd) * 10_000 * 100) / 100
+                ? Math.round(
+                    ((Math.max(...px) - Math.min(...px)) / row.refCloseUsd) * 10_000 * 100
+                  ) / 100
                 : null;
             return {
               ...row,
@@ -335,7 +347,8 @@ export function App() {
               costToMove1PctUsd: issuers[0]?.costToMove1PctUsd ?? row.costToMove1PctUsd,
               liveDispersionBps: liveDisp,
               peakDispersionBps:
-                liveDisp !== null && (row.peakDispersionBps === null || liveDisp > row.peakDispersionBps)
+                liveDisp !== null &&
+                (row.peakDispersionBps === null || liveDisp > row.peakDispersionBps)
                   ? liveDisp
                   : row.peakDispersionBps,
             };
@@ -368,10 +381,7 @@ export function App() {
 
   const handleSelectTicker = useCallback(
     (ticker: string) => {
-      const sid =
-        selectedSessionId ??
-        activeSession?.sessionId ??
-        sessions[0]?.sessionId;
+      const sid = selectedSessionId ?? activeSession?.sessionId ?? sessions[0]?.sessionId;
       if (!sid) return;
       navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(ticker)}`);
     },
@@ -426,9 +436,7 @@ export function App() {
             navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(route.ticker)}`)
           }
           onBack={() =>
-            navigate(
-              route.sessionId ? `/session/${encodeURIComponent(route.sessionId)}` : '/'
-            )
+            navigate(route.sessionId ? `/session/${encodeURIComponent(route.sessionId)}` : '/')
           }
         />
       )}

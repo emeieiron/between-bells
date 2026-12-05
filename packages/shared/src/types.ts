@@ -109,9 +109,9 @@ export interface ClosureWindow {
   sessionType: SessionType;
   label: string;
   closeDate: string; // YYYY-MM-DD (America/New_York)
-  openDate: string;  // YYYY-MM-DD (America/New_York)
-  closeTs: number;   // Unix seconds
-  openTs: number;    // Unix seconds
+  openDate: string; // YYYY-MM-DD (America/New_York)
+  closeTs: number; // Unix seconds
+  openTs: number; // Unix seconds
   darkStartTs: number;
   darkEndTs: number;
   durationHours: number;

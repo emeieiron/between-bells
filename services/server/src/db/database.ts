@@ -349,13 +349,11 @@ export class BetweenBellsDb {
       );
   }
 
-  public updateSessionEditorial(
-    sessionId: string,
-    headline: string,
-    summary: string
-  ): void {
+  public updateSessionEditorial(sessionId: string, headline: string, summary: string): void {
     this.db
-      .prepare(`UPDATE sessions SET editorial_headline = ?, editorial_summary = ? WHERE session_id = ?`)
+      .prepare(
+        `UPDATE sessions SET editorial_headline = ?, editorial_summary = ? WHERE session_id = ?`
+      )
       .run(headline, summary, sessionId);
   }
 
@@ -712,7 +710,9 @@ export class BetweenBellsDb {
   } {
     const dateUtc = new Date().toISOString().slice(0, 10);
     const rows = this.db
-      .prepare(`SELECT source, calls_or_msgs, estimated_credits, errors FROM api_telemetry WHERE date_utc = ?`)
+      .prepare(
+        `SELECT source, calls_or_msgs, estimated_credits, errors FROM api_telemetry WHERE date_utc = ?`
+      )
       .all(dateUtc) as unknown as Array<{
       source: string;
       calls_or_msgs: number;
@@ -738,15 +738,15 @@ export class BetweenBellsDb {
   }
 
   public getLatestDataFreshnessTs(): number | null {
-    const snap = this.db
-      .prepare(`SELECT MAX(ts) as m FROM pool_snapshots`)
-      .get() as unknown as { m: number | null };
-    const print = this.db
-      .prepare(`SELECT MAX(ts) as m FROM swap_prints`)
-      .get() as unknown as { m: number | null };
-    const candle = this.db
-      .prepare(`SELECT MAX(ts) as m FROM ohlcv_candles`)
-      .get() as unknown as { m: number | null };
+    const snap = this.db.prepare(`SELECT MAX(ts) as m FROM pool_snapshots`).get() as unknown as {
+      m: number | null;
+    };
+    const print = this.db.prepare(`SELECT MAX(ts) as m FROM swap_prints`).get() as unknown as {
+      m: number | null;
+    };
+    const candle = this.db.prepare(`SELECT MAX(ts) as m FROM ohlcv_candles`).get() as unknown as {
+      m: number | null;
+    };
     const vals = [snap?.m, print?.m, candle?.m].filter(
       (v): v is number => typeof v === 'number' && v > 0
     );

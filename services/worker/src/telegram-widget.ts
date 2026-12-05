@@ -1,15 +1,15 @@
+import { isIssuerSpecificDepeg, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
 import {
+  type DossierResponse,
   getIssuerMeta,
   getMarketClockState,
-  type DossierResponse,
   type RwaEcosystemResponse,
   type StripRow,
   type TickerIntelligenceResponse,
 } from '@between-bells/shared';
-import { isIssuerSpecificDepeg, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
+import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 import type { D1Store } from './d1-store.js';
 import type { LiveQuoteSnapshot, WorkerMetricsService } from './metrics-service.js';
-import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 
 export interface WidgetEnv {
   DB: D1Database;
@@ -342,11 +342,8 @@ export async function buildWidgetStateForQuery(
   if (cmd.view === 'i') {
     const data = await metrics.buildIntradayBasis(liveQuotes);
     const valid = data.rows.filter((r) => r.primaryBasisBps !== null);
-    const sortedAbs = [...valid]
-      .map((r) => Math.abs(r.primaryBasisBps ?? 0))
-      .sort((a, b) => a - b);
-    const medAbs =
-      sortedAbs.length > 0 ? sortedAbs[Math.floor(sortedAbs.length / 2)] : null;
+    const sortedAbs = [...valid].map((r) => Math.abs(r.primaryBasisBps ?? 0)).sort((a, b) => a - b);
+    const medAbs = sortedAbs.length > 0 ? sortedAbs[Math.floor(sortedAbs.length / 2)] : null;
     const top = [...data.rows]
       .sort((a, b) => Math.abs(b.primaryBasisBps ?? 0) - Math.abs(a.primaryBasisBps ?? 0))
       .slice(0, 6);
@@ -411,14 +408,16 @@ export async function buildWidgetStateForQuery(
         ['RWAs / ISS', `${eco.totalRwaAssetsTracked}/${eco.totalRwaIssuersCount}`],
       ],
       sh: [`Issuer Share (${chg})`, '24h Vol'],
-      br: eco.issuers.slice(0, 3).map((i) => [
-        `${shortLabel(i.name, 14)}${i.trackedInBetweenBells ? ' ✓' : ''}`,
-        '',
-        `${fmtUsd(i.volume24hUsd, true)} · ${Math.round(i.volumeSharePct)}%`,
-        Math.round(i.volumeSharePct),
-        0,
-        '',
-      ]),
+      br: eco.issuers
+        .slice(0, 3)
+        .map((i) => [
+          `${shortLabel(i.name, 14)}${i.trackedInBetweenBells ? ' ✓' : ''}`,
+          '',
+          `${fmtUsd(i.volume24hUsd, true)} · ${Math.round(i.volumeSharePct)}%`,
+          Math.round(i.volumeSharePct),
+          0,
+          '',
+        ]),
       sh2: ['24/7 RWA Perps', 'OI · Fund'],
       rw2: eco.rwaPerpLeaders.slice(0, 4).map((p) => {
         const tracked = TRACKED_PERP_SYMBOLS.has(p.symbol);
@@ -453,7 +452,7 @@ export async function buildWidgetStateForQuery(
       br: dual.map((r) => {
         const pk = Math.round(r.peakDispersionBps ?? 0);
         const lv = r.liveDispersionBps !== null ? ` · ${Math.round(r.liveDispersionBps)}bp` : '';
-        const depeg: 0 | 1 = r.isIssuerDepeg ?? isIssuerSpecificDepeg(r) ? 1 : 0;
+        const depeg: 0 | 1 = (r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)) ? 1 : 0;
         return [
           r.ticker,
           depeg ? 'DEPEG' : '',
@@ -639,7 +638,10 @@ export async function buildWidgetStateForQuery(
     kp: [
       ['VOL', fmtUsd(target.aggregateVolumeUsd, true)],
       [isSettled ? 'MED TLP' : 'TOP DRIFT', midKpi],
-      ['PEAK SPLIT', target.peakDispersionBps !== null ? `${Math.round(target.peakDispersionBps)}bp` : '—'],
+      [
+        'PEAK SPLIT',
+        target.peakDispersionBps !== null ? `${Math.round(target.peakDispersionBps)}bp` : '—',
+      ],
     ],
     rw: sorted.map((row) => {
       const val = isSettled ? row.realizedTlpBps : row.primaryDriftBps;
@@ -698,13 +700,18 @@ function padL(s: string, len: number): string {
   return s.length >= len ? s.slice(0, len) : ' '.repeat(len - s.length) + s;
 }
 
-function renderUnicodeSparkline(points: number[]): { line: string; min: number; max: number } | null {
+function renderUnicodeSparkline(
+  points: number[]
+): { line: string; min: number; max: number } | null {
   if (!points || points.length < 2) return null;
   const min = Math.min(0, ...points);
   const max = Math.max(0, ...points);
   const span = max - min || 1;
   const chars = points.map((v) => {
-    const idx = Math.max(0, Math.min(SPARK_BLOCKS.length - 1, Math.round(((v - min) / span) * (SPARK_BLOCKS.length - 1))));
+    const idx = Math.max(
+      0,
+      Math.min(SPARK_BLOCKS.length - 1, Math.round(((v - min) / span) * (SPARK_BLOCKS.length - 1)))
+    );
     return SPARK_BLOCKS[idx];
   });
   return { line: chars.join(''), min, max };
@@ -757,9 +764,7 @@ export function renderInteractiveTerminalMessage(
     if (spark) {
       const hi = `${spark.max > 0 ? '+' : ''}${spark.max}bp`;
       const lo = `${spark.min > 0 ? '+' : ''}${spark.min}bp`;
-      lines.push(
-        `<pre>Drift vs. close (H ${hi} · L ${lo})\n${spark.line}</pre>`
-      );
+      lines.push(`<pre>Drift vs. close (H ${hi} · L ${lo})\n${spark.line}</pre>`);
     }
 
     if (state.cd && state.cd.length > 0) {
@@ -810,7 +815,9 @@ export function renderInteractiveTerminalMessage(
     const perpLines = state.rw2.map(
       ([sym, , oi, fund]) => `${padR(sym, 10)} ${padR(oi, 8)} ${padL(fund, 9)}`
     );
-    lines.push(`<pre>${escTgHtml(['PERP       OI        FUNDING', ...perpLines].join('\n'))}</pre>`);
+    lines.push(
+      `<pre>${escTgHtml(['PERP       OI        FUNDING', ...perpLines].join('\n'))}</pre>`
+    );
   }
 
   const utcStr = new Date(state.u * 1000).toISOString().slice(11, 19);

@@ -209,7 +209,9 @@ export class D1Store {
     summary: string
   ): Promise<void> {
     await this.db
-      .prepare(`UPDATE sessions SET editorial_headline = ?, editorial_summary = ? WHERE session_id = ?`)
+      .prepare(
+        `UPDATE sessions SET editorial_headline = ?, editorial_summary = ? WHERE session_id = ?`
+      )
       .bind(headline, summary, sessionId)
       .run();
   }
@@ -730,7 +732,9 @@ export class D1Store {
   /** Bulk-loads all session_metrics in 1 D1 query to eliminate N+1 loops on /sessions and /term-structure. */
   public async getAllSessionMetricsGrouped(): Promise<Map<string, StripRow[]>> {
     const res = await this.db
-      .prepare(`SELECT session_id, strip_json FROM session_metrics ORDER BY session_id DESC, ticker ASC`)
+      .prepare(
+        `SELECT session_id, strip_json FROM session_metrics ORDER BY session_id DESC, ticker ASC`
+      )
       .all<{ session_id: string; strip_json: string }>();
     const map = new Map<string, StripRow[]>();
     for (const r of res.results ?? []) {
@@ -741,9 +745,13 @@ export class D1Store {
     return map;
   }
 
-  public async getTickerMetricsHistory(ticker: string): Promise<Array<{ sessionId: string; row: StripRow }>> {
+  public async getTickerMetricsHistory(
+    ticker: string
+  ): Promise<Array<{ sessionId: string; row: StripRow }>> {
     const res = await this.db
-      .prepare(`SELECT session_id, strip_json FROM session_metrics WHERE ticker = ? ORDER BY session_id DESC`)
+      .prepare(
+        `SELECT session_id, strip_json FROM session_metrics WHERE ticker = ? ORDER BY session_id DESC`
+      )
       .bind(ticker.toUpperCase())
       .all<{ session_id: string; strip_json: string }>();
     return (res.results ?? []).map((r) => ({
@@ -994,7 +1002,9 @@ export class D1Store {
       await this.db.batch([
         this.db.prepare(`DELETE FROM pool_snapshots WHERE ts < ?`).bind(nowTs - 180 * 86_400),
         this.db.prepare(`DELETE FROM swap_prints WHERE ts < ?`).bind(nowTs - 365 * 86_400),
-        this.db.prepare(`DELETE FROM jupiter_depth_snapshots WHERE ts < ?`).bind(nowTs - 365 * 86_400),
+        this.db
+          .prepare(`DELETE FROM jupiter_depth_snapshots WHERE ts < ?`)
+          .bind(nowTs - 365 * 86_400),
         this.db.prepare(`DELETE FROM benchmark_candles WHERE ts < ?`).bind(nowTs - 365 * 86_400),
       ]);
     } catch {}
@@ -1028,7 +1038,9 @@ export class D1Store {
   }> {
     const dateUtc = new Date().toISOString().slice(0, 10);
     const res = await this.db
-      .prepare(`SELECT source, calls_or_msgs, estimated_credits, errors FROM api_telemetry WHERE date_utc = ?`)
+      .prepare(
+        `SELECT source, calls_or_msgs, estimated_credits, errors FROM api_telemetry WHERE date_utc = ?`
+      )
       .bind(dateUtc)
       .all<{ source: string; calls_or_msgs: number; estimated_credits: number; errors: number }>();
 

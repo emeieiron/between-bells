@@ -1,7 +1,7 @@
 import {
+  type ClosureWindow,
   getClosureWindowForCloseDate,
   getMarketClockState,
-  type ClosureWindow,
 } from '@between-bells/shared';
 import type { BetweenBellsDb } from '../db/database.js';
 import type { EquityAnchorService } from '../equity/equity-anchor.js';
@@ -36,8 +36,7 @@ export class SessionManager {
 
   public refreshRefCloseCache(): void {
     const clock = getMarketClockState();
-    const targetSessionId =
-      clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
+    const targetSessionId = clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
     const refs = this.db.getReferencePrices(targetSessionId);
     if (refs.length > 0) {
       for (const r of refs) {
@@ -134,7 +133,11 @@ export class SessionManager {
     }
 
     const finalStatus =
-      desiredStatus === 'settled' && allOpensCaptured ? 'settled' : desiredStatus === 'scheduled' ? 'scheduled' : 'live';
+      desiredStatus === 'settled' && allOpensCaptured
+        ? 'settled'
+        : desiredStatus === 'scheduled'
+          ? 'scheduled'
+          : 'live';
     this.db.upsertSession(win, finalStatus);
     this.refreshRefCloseCache();
     return anchoredAny && allOpensCaptured;

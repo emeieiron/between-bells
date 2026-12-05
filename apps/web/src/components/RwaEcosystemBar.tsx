@@ -12,13 +12,19 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
       <div className="border-t-2 pt-5" style={{ borderColor: 'var(--rule-strong)' }}>
         <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <span className="micro-label">CoinGecko RWA API · Global Tokenized Equities Context</span>
-            <h2 id="rwa-macro-heading" className="font-serif-editorial mt-1 text-2xl font-semibold tracking-tight">
+            <span className="micro-label">
+              CoinGecko RWA API · Global Tokenized Equities Context
+            </span>
+            <h2
+              id="rwa-macro-heading"
+              className="font-serif-editorial mt-1 text-2xl font-semibold tracking-tight"
+            >
               Tokenized Stocks Ecosystem &amp; 24/7 RWA Perpetuals
             </h2>
           </div>
           <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-            {data.totalRwaAssetsTracked.toLocaleString()} RWAs · {data.totalRwaIssuersCount} issuers indexed on CoinGecko
+            {data.totalRwaAssetsTracked.toLocaleString()} RWAs · {data.totalRwaIssuersCount} issuers
+            indexed on CoinGecko
           </span>
         </div>
 
@@ -31,7 +37,10 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
             borderRadius: '2px',
           }}
         >
-          <div className="border-b border-r p-3 sm:p-4 lg:border-b-0 min-w-0" style={{ borderColor: 'var(--rule)' }}>
+          <div
+            className="border-b border-r p-3 sm:p-4 lg:border-b-0 min-w-0"
+            style={{ borderColor: 'var(--rule)' }}
+          >
             <div className="micro-label">Tokenized Stocks Mcap</div>
             <div className="mt-1 text-lg sm:text-xl font-semibold">
               {formatUsd(data.totalTokenizedStocksMcapUsd, true)}
@@ -40,7 +49,10 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
               <div
                 className="mt-0.5 text-[10.5px]"
                 style={{
-                  color: data.totalTokenizedStocksChange24hPct >= 0 ? 'var(--positive)' : 'var(--negative)',
+                  color:
+                    data.totalTokenizedStocksChange24hPct >= 0
+                      ? 'var(--positive)'
+                      : 'var(--negative)',
                 }}
               >
                 {data.totalTokenizedStocksChange24hPct >= 0 ? '+' : ''}
@@ -49,7 +61,10 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
             )}
           </div>
 
-          <div className="border-b p-3 sm:p-4 lg:border-b-0 lg:border-r min-w-0" style={{ borderColor: 'var(--rule)' }}>
+          <div
+            className="border-b p-3 sm:p-4 lg:border-b-0 lg:border-r min-w-0"
+            style={{ borderColor: 'var(--rule)' }}
+          >
             <div className="micro-label">Global 24h Volume</div>
             <div className="mt-1 text-lg sm:text-xl font-semibold">
               {formatUsd(data.totalTokenizedStocksVol24hUsd, true)}
@@ -87,9 +102,15 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
           {/* Issuer Share */}
           <div
             className="border p-4 sm:p-5 lg:col-span-6"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--rule)', borderRadius: '2px' }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--rule)',
+              borderRadius: '2px',
+            }}
           >
-            <span className="micro-label">Issuer Landscape (/rwas/issuers &amp; /coins/categories)</span>
+            <span className="micro-label">
+              Issuer Landscape (/rwas/issuers &amp; /coins/categories)
+            </span>
             <h3 className="font-serif-editorial mt-1 text-lg font-semibold">
               Tokenized Stock Issuer Volume &amp; Market Cap
             </h3>
@@ -102,23 +123,39 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
                       {iss.trackedInBetweenBells && (
                         <span
                           className="border px-1 text-[9px] uppercase font-semibold"
-                          style={{ borderColor: 'var(--positive)', color: 'var(--positive)', borderRadius: '2px' }}
+                          style={{
+                            borderColor: 'var(--positive)',
+                            color: 'var(--positive)',
+                            borderRadius: '2px',
+                          }}
                         >
                           TRACKED LIVE
                         </span>
                       )}
                     </div>
                     <span className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                      Mcap <strong style={{ color: 'var(--ink)' }}>{formatUsd(iss.marketCapUsd, true)}</strong> · 24h{' '}
-                      <strong style={{ color: 'var(--ink)' }}>{formatUsd(iss.volume24hUsd, true)}</strong> ({iss.volumeSharePct}%)
+                      Mcap{' '}
+                      <strong style={{ color: 'var(--ink)' }}>
+                        {formatUsd(iss.marketCapUsd, true)}
+                      </strong>{' '}
+                      · 24h{' '}
+                      <strong style={{ color: 'var(--ink)' }}>
+                        {formatUsd(iss.volume24hUsd, true)}
+                      </strong>{' '}
+                      ({iss.volumeSharePct}%)
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full" style={{ backgroundColor: 'var(--surface-subtle)' }}>
+                  <div
+                    className="mt-1.5 h-1.5 w-full"
+                    style={{ backgroundColor: 'var(--surface-subtle)' }}
+                  >
                     <div
                       className="h-full"
                       style={{
                         width: `${Math.max(2, Math.min(100, iss.volumeSharePct))}%`,
-                        backgroundColor: iss.trackedInBetweenBells ? 'var(--xstocks)' : 'var(--ink-faint)',
+                        backgroundColor: iss.trackedInBetweenBells
+                          ? 'var(--xstocks)'
+                          : 'var(--ink-faint)',
                       }}
                     />
                   </div>
@@ -130,7 +167,11 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
           {/* 24/7 RWA Perpetuals + Top RWA Stocks */}
           <div
             className="border p-4 sm:p-5 lg:col-span-6 flex flex-col justify-between"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--rule)', borderRadius: '2px' }}
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--rule)',
+              borderRadius: '2px',
+            }}
           >
             <div>
               <span className="micro-label">24/7 RWA Derivatives (/derivatives/underlyings)</span>
@@ -140,12 +181,19 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 font-mono-tabular">
                 {data.rwaPerpLeaders.map((p) => {
                   const tickerLink = p.symbol === 'XAU' ? 'GLD' : p.symbol;
-                  const clickable = data.topRwaStocks.some((s) => s.symbol === p.symbol && s.isTrackedHere) || p.symbol === 'NVDA' || p.symbol === 'XAU';
+                  const clickable =
+                    data.topRwaStocks.some((s) => s.symbol === p.symbol && s.isTrackedHere) ||
+                    p.symbol === 'NVDA' ||
+                    p.symbol === 'XAU';
                   return (
                     <div
                       key={p.id}
                       className="border p-2.5 text-xs"
-                      style={{ borderColor: 'var(--rule)', backgroundColor: 'var(--bg)', borderRadius: '2px' }}
+                      style={{
+                        borderColor: 'var(--rule)',
+                        backgroundColor: 'var(--bg)',
+                        borderRadius: '2px',
+                      }}
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         {clickable ? (
@@ -162,9 +210,22 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
                         )}
                         <span className="font-semibold">{formatUsd(p.priceUsd)}</span>
                       </div>
-                      <div className="mt-1 flex items-center justify-between text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
-                        <span>OI <strong style={{ color: 'var(--ink)' }}>{formatUsd(p.openInterestUsd, true)}</strong></span>
-                        <span style={{ color: (p.fundingRatePct ?? 0) < 0 ? 'var(--negative)' : 'var(--positive)' }}>
+                      <div
+                        className="mt-1 flex items-center justify-between text-[10.5px]"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
+                        <span>
+                          OI{' '}
+                          <strong style={{ color: 'var(--ink)' }}>
+                            {formatUsd(p.openInterestUsd, true)}
+                          </strong>
+                        </span>
+                        <span
+                          style={{
+                            color:
+                              (p.fundingRatePct ?? 0) < 0 ? 'var(--negative)' : 'var(--positive)',
+                          }}
+                        >
                           {p.fundingRatePct !== null
                             ? `Fund ${p.fundingRatePct >= 0 ? '+' : ''}${p.fundingRatePct.toFixed(4)}%`
                             : '—'}

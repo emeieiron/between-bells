@@ -1,28 +1,4 @@
 import {
-  getGlobalSessionWindows,
-  getIssuerMeta,
-  getMarketClockState,
-  getMarketRegimeAt,
-  type AlignedSeriesPoint,
-  type BenchmarkOverlaySeries,
-  type DossierResponse,
-  type InstrumentCategory,
-  type IntradayBasisResponse,
-  type IntradayBasisRow,
-  type IssuerQuoteSummary,
-  type JupiterDepthQuote,
-  type OhlcvCandle,
-  type SessionStatus,
-  type SessionSummary,
-  type SessionType,
-  type StripRow,
-  type TermStructureBucket,
-  type TickerHistoryPoint,
-  type TickerHistoryResponse,
-  type TickerIssuerScorecard,
-  type VerdictType,
-} from '@between-bells/shared';
-import {
   computeConvergenceMinutes,
   computeCostToMove1PctUsd,
   computeDarkWindowPeak,
@@ -39,6 +15,30 @@ import {
   median,
   round,
 } from '@between-bells/analytics';
+import {
+  type AlignedSeriesPoint,
+  type BenchmarkOverlaySeries,
+  type DossierResponse,
+  getGlobalSessionWindows,
+  getIssuerMeta,
+  getMarketClockState,
+  getMarketRegimeAt,
+  type InstrumentCategory,
+  type IntradayBasisResponse,
+  type IntradayBasisRow,
+  type IssuerQuoteSummary,
+  type JupiterDepthQuote,
+  type OhlcvCandle,
+  type SessionStatus,
+  type SessionSummary,
+  type SessionType,
+  type StripRow,
+  type TermStructureBucket,
+  type TickerHistoryPoint,
+  type TickerHistoryResponse,
+  type TickerIssuerScorecard,
+  type VerdictType,
+} from '@between-bells/shared';
 import type { D1Store, DbSession } from './d1-store.js';
 
 export interface LiveQuoteSnapshot {
@@ -76,14 +76,15 @@ export class WorkerMetricsService {
     const session = await this.store.getSession(sessionId);
     if (!session) return [];
 
-    const [instruments, poolsAll, refsList, latestSnaps, baselinesMap, latestJup] = await Promise.all([
-      this.store.getInstruments(),
-      this.store.getActivePools(),
-      this.store.getReferencePrices(sessionId),
-      this.store.getLatestSnapshotsAllPools(),
-      this.store.getLatestPoolBaselinesBefore(session.close_date),
-      this.store.getLatestJupiterDepthAllPools(),
-    ]);
+    const [instruments, poolsAll, refsList, latestSnaps, baselinesMap, latestJup] =
+      await Promise.all([
+        this.store.getInstruments(),
+        this.store.getActivePools(),
+        this.store.getReferencePrices(sessionId),
+        this.store.getLatestSnapshotsAllPools(),
+        this.store.getLatestPoolBaselinesBefore(session.close_date),
+        this.store.getLatestJupiterDepthAllPools(),
+      ]);
 
     const refs = new Map(refsList.map((r) => [r.ticker, r]));
     const poolsByTicker = new Map<string, typeof poolsAll>();
@@ -249,7 +250,9 @@ export class WorkerMetricsService {
           quoteSymbol: pool.quote_symbol,
           latestPriceUsd: latestPriceUsd !== null ? round(latestPriceUsd, 4) : null,
           latestDriftBps:
-            latestPriceUsd !== null ? round(computeDriftBps(latestPriceUsd, ref.close_usd), 2) : null,
+            latestPriceUsd !== null
+              ? round(computeDriftBps(latestPriceUsd, ref.close_usd), 2)
+              : null,
           darkPeakPriceUsd: darkPeak ? round(darkPeak.priceUsd, 4) : null,
           darkPeakDriftBps: darkPeak ? darkPeak.driftBps : null,
           preOpenPriceUsd: preOpenPrice !== null ? round(preOpenPrice, 4) : null,
@@ -570,9 +573,7 @@ export class WorkerMetricsService {
     const cleanRows = rows.filter((r) => !(r.isIssuerDepeg ?? isIssuerSpecificDepeg(r)));
     const tlpSource = cleanRows.length > 0 ? cleanRows : rows;
 
-    const tlpValues = tlpSource
-      .map((r) => r.realizedTlpBps)
-      .filter((v): v is number => v !== null);
+    const tlpValues = tlpSource.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
     const meanRealizedTlpBps = mean(tlpValues);
     const medianRealizedTlpBps = median(tlpValues);
     const disps = rows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
@@ -790,9 +791,7 @@ export class WorkerMetricsService {
     }
 
     const primaryJup = stripRow.issuers[0]?.jupiterDepth;
-    const noArbFrictionBps = primaryJup
-      ? round(primaryJup.roundTrip10kBps, 1)
-      : 50; // conservative 2 × 25 bps pool fee baseline when Jupiter quote absent
+    const noArbFrictionBps = primaryJup ? round(primaryJup.roundTrip10kBps, 1) : 50; // conservative 2 × 25 bps pool fee baseline when Jupiter quote absent
 
     const filteredPools = opts?.issuer ? pools.filter((p) => p.issuer === opts.issuer) : pools;
     const recentPrints = await this.store.getSwapPrints({
@@ -857,9 +856,7 @@ export class WorkerMetricsService {
         .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
         .filter((v): v is number => v !== null);
       const tlps = tlpSource.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
-      const disps = allRows
-        .map((r) => r.peakDispersionBps)
-        .filter((v): v is number => v !== null);
+      const disps = allRows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
       const frags = allRows.map((r) => r.fragilityRatio).filter((v): v is number => v !== null);
 
       buckets.push({
@@ -947,7 +944,9 @@ export class WorkerMetricsService {
           iss,
           gap:
             iss.preOpenPriceUsd && iss.preOpenPriceUsd > 0
-              ? Math.abs(((iss.preOpenPriceUsd - row.officialOpenUsd!) / row.officialOpenUsd!) * 10_000)
+              ? Math.abs(
+                  ((iss.preOpenPriceUsd - row.officialOpenUsd!) / row.officialOpenUsd!) * 10_000
+                )
               : null,
         }));
         const validGaps = issuerGaps.filter((x) => x.gap !== null).map((x) => x.gap!);
@@ -989,16 +988,18 @@ export class WorkerMetricsService {
       .map((p) => p.convergenceMinutes)
       .filter((v): v is number => v !== null);
 
-    const issuerScorecard: TickerIssuerScorecard[] = [...issuerAcc.entries()].map(([issuer, acc]) => ({
-      issuer,
-      tokenSymbol: acc.tokenSymbol,
-      sessionsCount: acc.errors.length,
-      medianAbsOpenErrorBps: acc.errors.length ? round(median(acc.errors)!, 1) : null,
-      meanAbsOpenErrorBps: acc.errors.length ? round(mean(acc.errors)!, 1) : null,
-      depegCount: acc.depegs,
-      medianReserveUsd: acc.reserves.length ? Math.round(median(acc.reserves)!) : null,
-      medianRoundTrip10kBps: acc.rt10ks.length ? round(median(acc.rt10ks)!, 1) : null,
-    }));
+    const issuerScorecard: TickerIssuerScorecard[] = [...issuerAcc.entries()].map(
+      ([issuer, acc]) => ({
+        issuer,
+        tokenSymbol: acc.tokenSymbol,
+        sessionsCount: acc.errors.length,
+        medianAbsOpenErrorBps: acc.errors.length ? round(median(acc.errors)!, 1) : null,
+        meanAbsOpenErrorBps: acc.errors.length ? round(mean(acc.errors)!, 1) : null,
+        depegCount: acc.depegs,
+        medianReserveUsd: acc.reserves.length ? Math.round(median(acc.reserves)!) : null,
+        medianRoundTrip10kBps: acc.rt10ks.length ? round(median(acc.rt10ks)!, 1) : null,
+      })
+    );
 
     return {
       ticker: inst.ticker,

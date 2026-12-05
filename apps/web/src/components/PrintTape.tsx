@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
 import type { SwapPrint } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
+import { useMemo, useState } from 'react';
 import { formatBps, formatEtTime, formatUsd } from '../lib/format';
 
 interface PrintTapeProps {
@@ -48,8 +48,14 @@ export function PrintTape({
               {isLive ? 'Live On-Chain Swap Stream' : 'Archived Session Print Tape'}
             </span>
             {isLive && (
-              <span className="inline-flex items-center gap-1 font-mono-tabular text-[10px]" style={{ color: 'var(--positive)' }}>
-                <span className="live-dot inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--positive)' }} />
+              <span
+                className="inline-flex items-center gap-1 font-mono-tabular text-[10px]"
+                style={{ color: 'var(--positive)' }}
+              >
+                <span
+                  className="live-dot inline-block h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: 'var(--positive)' }}
+                />
                 SSE STREAMING
               </span>
             )}
@@ -65,7 +71,10 @@ export function PrintTape({
 
         <div className="flex flex-wrap items-center gap-2">
           {issuers.length > 1 && (
-            <div className="inline-flex border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+            <div
+              className="inline-flex border"
+              style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}
+            >
               <button
                 type="button"
                 onClick={() => setIssuerFilter('ALL')}
@@ -137,13 +146,27 @@ export function PrintTape({
                 className="sticky top-0 z-10 border-b text-left"
                 style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--rule-strong)' }}
               >
-                <th scope="col" className="micro-label px-3 py-2">Time (ET)</th>
-                <th scope="col" className="micro-label px-3 py-2">Issuer</th>
-                <th scope="col" className="micro-label px-3 py-2">Side</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Price</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Drift vs Close</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Size (USD)</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Tx</th>
+                <th scope="col" className="micro-label px-3 py-2">
+                  Time (ET)
+                </th>
+                <th scope="col" className="micro-label px-3 py-2">
+                  Issuer
+                </th>
+                <th scope="col" className="micro-label px-3 py-2">
+                  Side
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Price
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Drift vs Close
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Size (USD)
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Tx
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -151,8 +174,9 @@ export function PrintTape({
                 const meta = getIssuerMeta(p.issuer ?? 'xstocks');
                 const issuerColor = theme === 'dark' ? meta.colorInk : meta.colorPaper;
                 const isWhale = p.volumeUsd >= 2500;
-                const isTopTrader =
-                  Boolean(p.makerAddress && topTraderAddresses?.has(p.makerAddress));
+                const isTopTrader = Boolean(
+                  p.makerAddress && topTraderAddresses?.has(p.makerAddress)
+                );
                 const isFresh = freshTxHashes.has(`${p.txHash}-${p.poolAddress}`);
 
                 return (
@@ -164,10 +188,16 @@ export function PrintTape({
                       backgroundColor: isWhale ? 'var(--surface-subtle)' : undefined,
                     }}
                   >
-                    <td className="px-3 py-2 whitespace-nowrap" style={{ color: 'var(--ink-muted)' }}>
+                    <td
+                      className="px-3 py-2 whitespace-nowrap"
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
                       {formatEtTime(p.ts, true)}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap font-semibold" style={{ color: issuerColor }}>
+                    <td
+                      className="px-3 py-2 whitespace-nowrap font-semibold"
+                      style={{ color: issuerColor }}
+                    >
                       {p.tokenSymbol ?? meta.shortLabel}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
@@ -181,7 +211,10 @@ export function PrintTape({
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       {formatUsd(p.priceUsd)}
                     </td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap" style={{ color: 'var(--ink-muted)' }}>
+                    <td
+                      className="px-3 py-2 text-right whitespace-nowrap"
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
                       {formatBps(p.driftBps)}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap font-semibold">

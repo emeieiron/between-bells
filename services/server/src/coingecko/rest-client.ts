@@ -224,15 +224,14 @@ export class CoinGeckoRestClient {
       qs.set('before_timestamp', String(params.beforeTimestamp));
     }
     const res = await this.get<{
-      data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } };
+      data?: {
+        attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> };
+      };
     }>(`/onchain/networks/solana/pools/${params.poolAddress}/ohlcv/minute?${qs.toString()}`);
     return res.data?.attributes?.ohlcv_list ?? [];
   }
 
-  public async getPoolTrades(
-    poolAddress: string,
-    minVolumeUsd = 0
-  ): Promise<CgTradeItem[]> {
+  public async getPoolTrades(poolAddress: string, minVolumeUsd = 0): Promise<CgTradeItem[]> {
     const qs = new URLSearchParams({
       trade_volume_in_usd_greater_than: String(minVolumeUsd),
     });

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import type { DossierResponse, SessionSummary, StripRow } from '@between-bells/shared';
+import { describe, expect, it } from 'vitest';
 import { renderDossierOgPng, renderSessionOgPng } from '../src/og-card.js';
 
 const sampleSession: SessionSummary = {

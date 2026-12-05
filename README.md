@@ -12,7 +12,7 @@ RSS Digest Feed: https://betweenbells.online/rss.xml
 
 When U.S. equity exchanges close overnight, for holidays, or across 65–68+ hour weekends, tokenized equities on Solana (`xStocks` / BackedFi and `Backpack Securities`) continue trading 24/7 across concentrated liquidity pools (Raydium CLMM, Orca, Meteora, ZeroFi) and centralized 24/7 orderbooks (Kraken, Bybit, BloFin).
 
-**Between Bells** separates **genuine 24/7 price discovery** from **thin-liquidity overshoots that snap back at the 09:30 ET opening auction**, adapting the Liquidity-of-Time Premium framework (*Borjigin & He, 2025*) to two-sided spot tokenized equities:
+**Between Bells** separates **genuine 24/7 price discovery** from **thin-liquidity overshoots that snap back at the 09:30 ET opening auction**, adapting the Liquidity-of-Time Premium framework (_Borjigin & He, 2025_) to two-sided spot tokenized equities:
 
 - **The Disconnect Strip:** Live & settled off-hours drift across 14 U.S. equities, ETFs, crypto-proxies, and gold (`NVDA`, `TSLA`, `META`, `AMZN`, `GOOGL`, `AAPL`, `INTC`, `MSTR`, `CRCL`, `COIN`, `HOOD`, `SPY`, `QQQ`, `GLD`) across 23 verified Solana USDC pools, with robust percentile drift gauges, dual-issuer dispersion (`xStocks` vs. `Backpack`), single-issuer depeg flags, and opening-bell settlement verdicts (`PRICE_DISCOVERY`, `PARTIAL_OVERSHOOT`, `MIRAGE_REVERSAL`, `STALE_TAPE`, `QUIET_TAPE`).
 - **Live Intraday RWA Basis Strip:** Real-time `REGULAR_HOURS` parity monitor comparing Solana DEX execution marks against live 5-minute Wall Street spot, cross-issuer split, Jupiter `$10K` executable round-trip cost, and pool TVL.
@@ -31,14 +31,14 @@ When U.S. equity exchanges close overnight, for holidays, or across 65–68+ hou
 
 Between Bells uses CoinGecko Pro REST, Onchain (GeckoTerminal), RWA, Derivatives, and 4-channel WebSocket APIs natively across the application:
 
-| Layer | CoinGecko Endpoint / Channel | Production Usage |
-| :--- | :--- | :--- |
-| **Onchain Pools & Candles** | `/onchain/networks/solana/pools/multi/{addresses}`<br>`/onchain/networks/solana/pools/{addr}/ohlcv/minute`<br>`/onchain/networks/solana/pools/{addr}/trades` | Core 5-minute OHLCV trajectories, reserve snapshots, liquidity fragility baselines, and signed Kyle's λ impact estimation. |
-| **Multi-Venue CEX vs. DEX** | `/coins/{id}/tickers?depth=true` | 24/7 CEX vs. Solana DEX price basis, bid-ask spread, and `±2%` USD orderbook depth comparison. |
-| **RWA Macro & Issuers** | `/rwas/list`, `/rwas/markets?asset_type=stock`<br>`/rwas/issuers/list`, `/rwas/issuers/{id}`<br>`/coins/categories` | Global Tokenized Stocks market cap, issuer volume-share breakdown, and active RWA universe indexing. |
-| **Traders, Holders & Multi-Pool** | `/onchain/networks/solana/tokens/{mint}/top_traders`<br>`/onchain/networks/solana/tokens/{mint}/top_holders`<br>`/onchain/networks/solana/tokens/{mint}/holders_chart`<br>`/onchain/networks/solana/tokens/{mint}/pools` | Realized-PnL trader attribution (`TOP TRADER` badges on Print Tape), live 30d holder adoption sparklines, and full Solana multi-pool liquidity discovery. |
-| **24/7 RWA & Crypto Perps** | `/derivatives/underlyings` | 24/7 RWA equity perpetual OI & funding (`NVDA`, `XAU`, `SPY`, `AMZN`, `SOXL`) and `BTC`/`ETH`/`SOL` perp stress for Crypto-Proxy tickers. |
-| **4-Channel WebSocket (`LiveTapeDO`)** | `OnchainTrade` (`G2`), `OnchainSimpleTokenPrice` (`G1`)<br>`OnchainOHLCV` (`G3`), `OnchainPoolStats` (`G5`) | On-demand Cloudflare Durable Object fans out real-time swap prints, price ticks, 5m live candle updates, and rolling 5m/1h buy-vs-sell orderflow over SSE. |
+| Layer                                  | CoinGecko Endpoint / Channel                                                                                                                                                                                             | Production Usage                                                                                                                                           |
+| :------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Onchain Pools & Candles**            | `/onchain/networks/solana/pools/multi/{addresses}`<br>`/onchain/networks/solana/pools/{addr}/ohlcv/minute`<br>`/onchain/networks/solana/pools/{addr}/trades`                                                             | Core 5-minute OHLCV trajectories, reserve snapshots, liquidity fragility baselines, and signed Kyle's λ impact estimation.                                 |
+| **Multi-Venue CEX vs. DEX**            | `/coins/{id}/tickers?depth=true`                                                                                                                                                                                         | 24/7 CEX vs. Solana DEX price basis, bid-ask spread, and `±2%` USD orderbook depth comparison.                                                             |
+| **RWA Macro & Issuers**                | `/rwas/list`, `/rwas/markets?asset_type=stock`<br>`/rwas/issuers/list`, `/rwas/issuers/{id}`<br>`/coins/categories`                                                                                                      | Global Tokenized Stocks market cap, issuer volume-share breakdown, and active RWA universe indexing.                                                       |
+| **Traders, Holders & Multi-Pool**      | `/onchain/networks/solana/tokens/{mint}/top_traders`<br>`/onchain/networks/solana/tokens/{mint}/top_holders`<br>`/onchain/networks/solana/tokens/{mint}/holders_chart`<br>`/onchain/networks/solana/tokens/{mint}/pools` | Realized-PnL trader attribution (`TOP TRADER` badges on Print Tape), live 30d holder adoption sparklines, and full Solana multi-pool liquidity discovery.  |
+| **24/7 RWA & Crypto Perps**            | `/derivatives/underlyings`                                                                                                                                                                                               | 24/7 RWA equity perpetual OI & funding (`NVDA`, `XAU`, `SPY`, `AMZN`, `SOXL`) and `BTC`/`ETH`/`SOL` perp stress for Crypto-Proxy tickers.                  |
+| **4-Channel WebSocket (`LiveTapeDO`)** | `OnchainTrade` (`G2`), `OnchainSimpleTokenPrice` (`G1`)<br>`OnchainOHLCV` (`G3`), `OnchainPoolStats` (`G5`)                                                                                                              | On-demand Cloudflare Durable Object fans out real-time swap prints, price ticks, 5m live candle updates, and rolling 5m/1h buy-vs-sell orderflow over SSE. |
 
 Additional real-market data sources: **Jupiter Quote API** (`lite-api.jup.ag/swap/v1/quote`) for decimal-agnostic `$1K/$10K/$25K` executable CLMM depth, and **Yahoo Finance** (with optional **Alpaca** fallback) for official NYSE/Nasdaq close/open anchors and extended-hours benchmarks.
 
@@ -66,34 +66,36 @@ All-in-one TypeScript monorepo deployed to **Cloudflare Workers + Static Assets 
 
 ## API Surface
 
-| Endpoint | Description |
-| :--- | :--- |
-| `GET /api/v1/status` | NYSE market clock, regime, countdown, 4-channel WS state, and API telemetry |
-| `GET /api/v1/sessions` | All archived & live closure sessions with ex-depeg summary KPIs |
-| `GET /api/v1/sessions/:sessionId/strip` | Full ticker disconnect strip for a session (live DO quote overlay when active) |
-| `GET /api/v1/sessions/:sessionId/tickers/:ticker` | Full Snap-Back dossier (5m aligned series, prints, macro benchmarks, no-arb friction) |
-| `GET /api/v1/sessions/:sessionId/tickers/:ticker/notebook` | Downloadable self-contained Jupyter verification notebook (`.ipynb`) |
-| `GET /api/v1/tickers/:ticker/history` | Cross-session ticker profile & xStocks vs. Backpack head-to-head accuracy scorecard |
-| `GET /api/v1/tickers/:ticker/intelligence` | Edge-cached CoinGecko Pro CEX/DEX depth, top traders, 30d holders, all Solana pools & perps |
-| `GET /api/v1/intraday` | Live `REGULAR_HOURS` Wall St spot vs. Solana DEX basis & Jupiter `$10K` round-trip |
-| `GET /api/v1/rwa/ecosystem` | Edge-cached CoinGecko RWA tokenized stocks macro overview & issuer share |
-| `GET /api/v1/term-structure` | Empirical TLP term structure by closure duration bucket (ex single-issuer depegs) |
-| `GET /api/v1/stream` | Server-Sent Events (SSE) stream from `LiveTapeDO` (`heartbeat`, `swap_print`, `price_tick`, `pool_stats`, `ohlcv_tick`) |
-| `GET /rss.xml` | RSS 2.0 feed of automated 09:35 ET Opening Settlement & Sunday 18:00 ET Pre-Futures digests |
-| `POST /api/v1/telegram/webhook` | Secret-authenticated Telegram Bot webhook (`/widget` interactive terminal + Mini App + Bot API 10.4 `widget_query` & `callback_query`, `/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
-| `POST /api/v1/telegram/sync` | Secret-authenticated bot command menu & webhook `allowed_updates` sync (`message`, `callback_query`, `widget_query`, `shared_widget_query`) |
-| `GET /api/v1/og/home.png`<br>`GET /api/v1/og/session/:sessionId.png`<br>`GET /api/v1/og/session/:sessionId/:ticker.png` | Zero-dependency edge-rendered `1200×630` PNG OpenGraph preview cards |
+| Endpoint                                                                                                                | Description                                                                                                                                                                              |
+| :---------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/status`                                                                                                    | NYSE market clock, regime, countdown, 4-channel WS state, and API telemetry                                                                                                              |
+| `GET /api/v1/sessions`                                                                                                  | All archived & live closure sessions with ex-depeg summary KPIs                                                                                                                          |
+| `GET /api/v1/sessions/:sessionId/strip`                                                                                 | Full ticker disconnect strip for a session (live DO quote overlay when active)                                                                                                           |
+| `GET /api/v1/sessions/:sessionId/tickers/:ticker`                                                                       | Full Snap-Back dossier (5m aligned series, prints, macro benchmarks, no-arb friction)                                                                                                    |
+| `GET /api/v1/sessions/:sessionId/tickers/:ticker/notebook`                                                              | Downloadable self-contained Jupyter verification notebook (`.ipynb`)                                                                                                                     |
+| `GET /api/v1/tickers/:ticker/history`                                                                                   | Cross-session ticker profile & xStocks vs. Backpack head-to-head accuracy scorecard                                                                                                      |
+| `GET /api/v1/tickers/:ticker/intelligence`                                                                              | Edge-cached CoinGecko Pro CEX/DEX depth, top traders, 30d holders, all Solana pools & perps                                                                                              |
+| `GET /api/v1/intraday`                                                                                                  | Live `REGULAR_HOURS` Wall St spot vs. Solana DEX basis & Jupiter `$10K` round-trip                                                                                                       |
+| `GET /api/v1/rwa/ecosystem`                                                                                             | Edge-cached CoinGecko RWA tokenized stocks macro overview & issuer share                                                                                                                 |
+| `GET /api/v1/term-structure`                                                                                            | Empirical TLP term structure by closure duration bucket (ex single-issuer depegs)                                                                                                        |
+| `GET /api/v1/stream`                                                                                                    | Server-Sent Events (SSE) stream from `LiveTapeDO` (`heartbeat`, `swap_print`, `price_tick`, `pool_stats`, `ohlcv_tick`)                                                                  |
+| `GET /rss.xml`                                                                                                          | RSS 2.0 feed of automated 09:35 ET Opening Settlement & Sunday 18:00 ET Pre-Futures digests                                                                                              |
+| `POST /api/v1/telegram/webhook`                                                                                         | Secret-authenticated Telegram Bot webhook (`/widget` interactive terminal + Mini App + Bot API 10.4 `widget_query` & `callback_query`, `/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
+| `POST /api/v1/telegram/sync`                                                                                            | Secret-authenticated bot command menu & webhook `allowed_updates` sync (`message`, `callback_query`, `widget_query`, `shared_widget_query`)                                              |
+| `GET /api/v1/og/home.png`<br>`GET /api/v1/og/session/:sessionId.png`<br>`GET /api/v1/og/session/:sessionId/:ticker.png` | Zero-dependency edge-rendered `1200×630` PNG OpenGraph preview cards                                                                                                                     |
 
 ---
 
 ## Local Development & Deployment
 
 ### Prerequisites
+
 - Node.js `>= 22` and `pnpm`
 - A CoinGecko Pro API key (`COINGECKO_PRO_API_KEY`)
 - Cloudflare account + `wrangler` (for production deployment)
 
 ### Setup & Local Run
+
 ```bash
 pnpm install
 cp .env.example .env
@@ -106,6 +108,7 @@ pnpm typecheck   # Typechecks all 5 workspace packages
 ```
 
 To run locally against SQLite + Vite dev server:
+
 ```bash
 pnpm backfill    # Optional: seed historical sessions into local SQLite
 pnpm dev:server  # Starts local Hono API on http://localhost:3000
@@ -113,6 +116,7 @@ pnpm dev:web     # Starts Vite frontend on http://localhost:5173
 ```
 
 ### Deploy to Cloudflare Workers + D1
+
 If self-hosting a fork, create your own D1 database (`npx wrangler d1 create between-bells-db`) and update `database_id` and `routes` in `services/worker/wrangler.jsonc` before deploying:
 
 ```bash

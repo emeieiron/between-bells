@@ -1,17 +1,17 @@
-import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
+import { describe, expect, it } from 'vitest';
 import {
   BETWEEN_BELLS_WIDGET_HTML,
-  WIDGET_MAX_DATA_BYTES,
-  WIDGET_MAX_HTML_BYTES,
-  WIDGET_MAX_ZLIB_BYTES,
-  WIDGET_PUBLIC_ORIGIN,
   parseWidgetCommand,
   renderInteractiveTerminalMessage,
   serializeWidgetState,
   utf8ByteLength,
+  WIDGET_MAX_DATA_BYTES,
+  WIDGET_MAX_HTML_BYTES,
+  WIDGET_MAX_ZLIB_BYTES,
+  WIDGET_PUBLIC_ORIGIN,
   type WidgetState,
 } from '../src/telegram-widget.js';
 
@@ -412,7 +412,9 @@ describe('Telegram Bot API 10.4 Widget compliance', () => {
     expect(WIDGET_PUBLIC_ORIGIN).toBe('https://betweenbells.online');
     expect(BETWEEN_BELLS_WIDGET_HTML).toContain('https://betweenbells.online');
     expect(BETWEEN_BELLS_WIDGET_HTML).not.toContain('workers.dev');
-    expect(dmButtons.some((b) => b.web_app?.url.startsWith('https://betweenbells.online/'))).toBe(true);
+    expect(dmButtons.some((b) => b.web_app?.url.startsWith('https://betweenbells.online/'))).toBe(
+      true
+    );
     for (const b of dmButtons) {
       const actions = [b.url, b.callback_data, b.web_app].filter(Boolean).length;
       expect(actions).toBe(1);

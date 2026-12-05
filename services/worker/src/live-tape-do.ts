@@ -1,11 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
+import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
 import {
   getMarketClockState,
   type PoolWindowStats,
   type SseEvent,
   type SwapPrint,
 } from '@between-bells/shared';
-import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
 import { D1Store, type DbPool } from './d1-store.js';
 import type { LiveQuoteSnapshot } from './metrics-service.js';
 
@@ -116,14 +116,14 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       clock,
       wsConnected: this.upstreamConnected,
     };
-    const initialChunks: string[] = [
-      `event: heartbeat\ndata: ${JSON.stringify(initial)}\n\n`,
-    ];
+    const initialChunks: string[] = [`event: heartbeat\ndata: ${JSON.stringify(initial)}\n\n`];
 
     // Push cached liveQuotes snapshot immediately so reconnecting clients don't start stale
     for (const q of this.liveQuotes.values()) {
       const refClose = this.refCloseByTicker.get(q.ticker) ?? null;
-      const driftBps = refClose ? Math.round(computeDriftBps(q.priceUsd, refClose) * 100) / 100 : null;
+      const driftBps = refClose
+        ? Math.round(computeDriftBps(q.priceUsd, refClose) * 100) / 100
+        : null;
       const tick: SseEvent = {
         type: 'price_tick',
         poolAddress: q.poolAddress,
@@ -188,7 +188,11 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
         }
         const nowMs = Date.now();
         // Watchdog: force-reconnect silent upstream sockets
-        if (this.upstreamConnected && this.lastFrameMs > 0 && nowMs - this.lastFrameMs > SILENCE_WATCHDOG_MS) {
+        if (
+          this.upstreamConnected &&
+          this.lastFrameMs > 0 &&
+          nowMs - this.lastFrameMs > SILENCE_WATCHDOG_MS
+        ) {
           console.warn(JSON.stringify({ event: 'do_ws_watchdog_timeout' }));
           try {
             this.upstreamWs?.close(1011, 'watchdog');
@@ -198,7 +202,8 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
           this.scheduleReconnect();
         }
         const clock = getMarketClockState();
-        const targetSession = clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
+        const targetSession =
+          clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
         if (this.loadedSessionId && targetSession !== this.loadedSessionId) {
           this.ctx.waitUntil(this.loadPoolContext());
         }
@@ -256,8 +261,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
     }
 
     const clock = getMarketClockState();
-    const targetSessionId =
-      clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
+    const targetSessionId = clock.activeClosure?.sessionId ?? clock.lastCompletedClosure.sessionId;
     const refs = await store.getReferencePrices(targetSessionId);
     this.refCloseByTicker.clear();
     for (const r of refs) {
@@ -391,7 +395,9 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
               command: 'message',
               identifier: msg.identifier,
               data: JSON.stringify({
-                'network_id:token_addresses': [...this.poolsByMint.keys()].map((m) => `solana:${m}`),
+                'network_id:token_addresses': [...this.poolsByMint.keys()].map(
+                  (m) => `solana:${m}`
+                ),
                 action: 'set_tokens',
               }),
             })
@@ -411,7 +417,12 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       const priceUsd = Number(msg.pu);
       const volumeUsd = Number(msg.vo);
       const rawT = Number(msg.t);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(volumeUsd) || volumeUsd <= 0) {
+      if (
+        !Number.isFinite(priceUsd) ||
+        priceUsd <= 0 ||
+        !Number.isFinite(volumeUsd) ||
+        volumeUsd <= 0
+      ) {
         return;
       }
 
@@ -421,7 +432,9 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
           : Math.floor(rawT)
         : Math.floor(Date.now() / 1000);
       const refClose = this.refCloseByTicker.get(pool.ticker) ?? null;
-      const driftBps = refClose ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100 : null;
+      const driftBps = refClose
+        ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100
+        : null;
 
       const print: SwapPrint = {
         txHash: typeof msg.tx === 'string' ? msg.tx : `ws-${ts}-${crypto.randomUUID().slice(0, 8)}`,
@@ -495,7 +508,9 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       });
 
       const refClose = this.refCloseByTicker.get(pool.ticker) ?? null;
-      const driftBps = refClose ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100 : null;
+      const driftBps = refClose
+        ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100
+        : null;
       this.broadcast({
         type: 'price_tick',
         poolAddress: pool.pool_address,
@@ -554,7 +569,7 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
       const open = Number(msg.o);
       const high = Number(msg.h);
       const low = Number(msg.l);
-      const close = Number(msg.c === 'G3' ? msg.cl ?? msg.cp ?? msg.p : msg.c);
+      const close = Number(msg.c === 'G3' ? (msg.cl ?? msg.cp ?? msg.p) : msg.c);
       const volumeUsd = Number(msg.v ?? 0);
       const rawT = Number(msg.t);
       if (!Number.isFinite(close) || close <= 0) return;
@@ -609,7 +624,10 @@ export class LiveTapeDO extends DurableObject<WorkerEnv> {
           // Re-queue failed prints (capped) instead of permanently losing them
           this.printBuffer = [...batch, ...this.printBuffer].slice(-MAX_PRINT_BUFFER);
           console.error(
-            JSON.stringify({ event: 'do_flush_error', error: err instanceof Error ? err.message : String(err) })
+            JSON.stringify({
+              event: 'do_flush_error',
+              error: err instanceof Error ? err.message : String(err),
+            })
           );
         }
       }

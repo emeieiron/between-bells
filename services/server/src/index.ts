@@ -1,17 +1,17 @@
 import fs from 'node:fs';
-import { serve } from '@hono/node-server';
 import type { PoolsConfigFile } from '@between-bells/shared';
-import { loadConfig } from './config.js';
-import { BetweenBellsDb } from './db/database.js';
+import { serve } from '@hono/node-server';
+import { createApiApp } from './api/server.js';
+import { SseHub } from './api/sse-hub.js';
 import { CoinGeckoRestClient } from './coingecko/rest-client.js';
 import { CoinGeckoWsIngestor } from './coingecko/ws-ingestor.js';
+import { loadConfig } from './config.js';
+import { BetweenBellsDb } from './db/database.js';
 import { EquityAnchorService } from './equity/equity-anchor.js';
-import { SnapshotPoller } from './workers/poller.js';
 import { GapBackfiller } from './workers/backfiller.js';
 import { MetricsEngine } from './workers/metrics-engine.js';
+import { SnapshotPoller } from './workers/poller.js';
 import { SessionManager } from './workers/session-manager.js';
-import { SseHub } from './api/sse-hub.js';
-import { createApiApp } from './api/server.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -26,7 +26,9 @@ async function main(): Promise<void> {
   }
 
   const pools = db.getActivePools();
-  console.log(`[between-bells] Loaded ${pools.length} active Solana pools from SQLite (${config.databasePath})`);
+  console.log(
+    `[between-bells] Loaded ${pools.length} active Solana pools from SQLite (${config.databasePath})`
+  );
 
   const cg = new CoinGeckoRestClient(config, db);
   const equity = new EquityAnchorService(config);
@@ -38,7 +40,9 @@ async function main(): Promise<void> {
     onEvent: (ev) => sseHub.broadcast(ev),
     onReconnect: (disconnectedAtTs) => {
       const now = Math.floor(Date.now() / 1000);
-      console.log(`[between-bells] WS reconnected — healing gap from ${disconnectedAtTs} to ${now}`);
+      console.log(
+        `[between-bells] WS reconnected — healing gap from ${disconnectedAtTs} to ${now}`
+      );
       void (async () => {
         for (const pool of db.getActivePools()) {
           try {

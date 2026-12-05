@@ -1,7 +1,7 @@
-import type { OhlcvCandle, SwapPrint } from '@between-bells/shared';
 import { computeDriftBps } from '@between-bells/analytics';
-import type { BetweenBellsDb, DbPool } from '../db/database.js';
+import type { OhlcvCandle, SwapPrint } from '@between-bells/shared';
 import type { CoinGeckoRestClient } from '../coingecko/rest-client.js';
+import type { BetweenBellsDb, DbPool } from '../db/database.js';
 
 export class GapBackfiller {
   private readonly db: BetweenBellsDb;
@@ -58,10 +58,7 @@ export class GapBackfiller {
     return candles.length;
   }
 
-  public async backfillPoolTrades(
-    pool: DbPool,
-    refCloseUsd: number | null
-  ): Promise<number> {
+  public async backfillPoolTrades(pool: DbPool, refCloseUsd: number | null): Promise<number> {
     const items = await this.cg.getPoolTrades(pool.pool_address, 0);
     const prints: SwapPrint[] = [];
 
@@ -81,13 +78,20 @@ export class GapBackfiller {
           : a.price_from_in_usd;
       const priceUsd = Number(rawPrice);
       const volumeUsd = Number(a.volume_in_usd);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0 || !Number.isFinite(volumeUsd) || volumeUsd <= 0) {
+      if (
+        !Number.isFinite(priceUsd) ||
+        priceUsd <= 0 ||
+        !Number.isFinite(volumeUsd) ||
+        volumeUsd <= 0
+      ) {
         continue;
       }
 
       const tokenAmountRaw = fromIsTarget ? a.from_token_amount : a.to_token_amount;
       const tokenAmount = Number(tokenAmountRaw);
-      const driftBps = refCloseUsd ? Math.round(computeDriftBps(priceUsd, refCloseUsd) * 100) / 100 : null;
+      const driftBps = refCloseUsd
+        ? Math.round(computeDriftBps(priceUsd, refCloseUsd) * 100) / 100
+        : null;
 
       prints.push({
         txHash: a.tx_hash,

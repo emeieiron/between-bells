@@ -1,14 +1,14 @@
+import { buildReplicationNotebook, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
+import { getMarketClockState, type StatusResponse } from '@between-bells/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { getMarketClockState, type StatusResponse } from '@between-bells/shared';
-import { buildReplicationNotebook, overlayLiveQuotesOnStripRow } from '@between-bells/analytics';
-import { D1Store } from './d1-store.js';
-import { WorkerMetricsService, type LiveQuoteSnapshot } from './metrics-service.js';
+import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 import { runCronIngestion } from './cron-ingestor.js';
+import { D1Store } from './d1-store.js';
 import { LiveTapeDO } from './live-tape-do.js';
+import { type LiveQuoteSnapshot, WorkerMetricsService } from './metrics-service.js';
 import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
 import { buildRssFeedXml } from './rss.js';
-import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
 import {
   handleTelegramUpdate,
   postOpeningSettlementToTelegram,
@@ -113,7 +113,10 @@ async function withEdgeCache(
   if (res.ok && ttlSeconds > 0) {
     const headers = new Headers(res.headers);
     if (!headers.has('Cache-Control')) {
-      headers.set('Cache-Control', `public, max-age=${Math.min(60, ttlSeconds)}, s-maxage=${ttlSeconds}`);
+      headers.set(
+        'Cache-Control',
+        `public, max-age=${Math.min(60, ttlSeconds)}, s-maxage=${ttlSeconds}`
+      );
     }
     const cacheable = new Response(res.body, { status: res.status, headers });
     ctx.waitUntil(cache.put(cacheKey, cacheable.clone()));
@@ -137,7 +140,9 @@ app.get('/api/v1/status', async (c) => {
 
     const activeSession =
       sessions.find((s) => s.status === 'live' || s.status === 'settling') ??
-      (clock.activeClosure ? sessions.find((s) => s.session_id === clock.activeClosure?.sessionId) : undefined);
+      (clock.activeClosure
+        ? sessions.find((s) => s.session_id === clock.activeClosure?.sessionId)
+        : undefined);
     const latestSettled = sessions.find((s) => s.status === 'settled');
 
     const payload: StatusResponse = {
@@ -254,15 +259,11 @@ app.get('/api/v1/sessions/:sessionId/strip', async (c) => {
 
     // Build summary AFTER recompute & live overlay so KPI ribbon is never stale/$0
     const summary = metrics.buildSummaryFromRows(freshSessionRow, rows);
-    return c.json(
-      { session: summary, rows },
-      200,
-      {
-        'Cache-Control': isSettled
-          ? 'public, max-age=300, s-maxage=3600'
-          : 'public, max-age=2, s-maxage=3',
-      }
-    );
+    return c.json({ session: summary, rows }, 200, {
+      'Cache-Control': isSettled
+        ? 'public, max-age=300, s-maxage=3600'
+        : 'public, max-age=2, s-maxage=3',
+    });
   });
 });
 
@@ -411,7 +412,10 @@ app.post('/api/v1/telegram/broadcast', async (c) => {
     targetId,
     Boolean(body.force)
   );
-  return c.json({ ok: result.sent, sessionId: targetId, error: result.error ?? null }, result.sent ? 200 : 502);
+  return c.json(
+    { ok: result.sent, sessionId: targetId, error: result.error ?? null },
+    result.sent ? 200 : 502
+  );
 });
 
 app.post('/api/v1/telegram/sync', async (c) => {
@@ -482,7 +486,10 @@ app.get('/api/v1/og/home.png', async (c) => {
 
 app.get('/api/v1/og/session/:sessionId/:tickerPng', async (c) => {
   const sessionId = c.req.param('sessionId');
-  const ticker = c.req.param('tickerPng').replace(/\.png$/i, '').toUpperCase();
+  const ticker = c.req
+    .param('tickerPng')
+    .replace(/\.png$/i, '')
+    .toUpperCase();
   return withEdgeCache(c.req.raw, c.executionCtx, 1800, async () => {
     const metrics = new WorkerMetricsService(new D1Store(c.env.DB));
     const dossier = await metrics.buildDossier(sessionId, ticker);
@@ -492,7 +499,10 @@ app.get('/api/v1/og/session/:sessionId/:tickerPng', async (c) => {
       status: 200,
       headers: {
         'Content-Type': 'image/png',
-        'Cache-Control': dossier.session.status === 'settled' ? 'public, max-age=3600, s-maxage=86400' : 'public, max-age=60, s-maxage=120',
+        'Cache-Control':
+          dossier.session.status === 'settled'
+            ? 'public, max-age=3600, s-maxage=86400'
+            : 'public, max-age=60, s-maxage=120',
       },
     });
   });
@@ -512,7 +522,10 @@ app.get('/api/v1/og/session/:sessionIdPng', async (c) => {
       status: 200,
       headers: {
         'Content-Type': 'image/png',
-        'Cache-Control': summary.status === 'settled' ? 'public, max-age=3600, s-maxage=86400' : 'public, max-age=60, s-maxage=120',
+        'Cache-Control':
+          summary.status === 'settled'
+            ? 'public, max-age=3600, s-maxage=86400'
+            : 'public, max-age=60, s-maxage=120',
       },
     });
   });
@@ -522,7 +535,11 @@ app.get('/api/v1/og/session/:sessionIdPng', async (c) => {
 // Dynamic Worker-Injected OG/Twitter Meta Tags for Deep-Link HTML Routes
 // ============================================================================
 function escapeHtmlAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 async function serveHtmlWithOgMeta(
@@ -646,7 +663,11 @@ export default {
     return app.fetch(request, env, ctx);
   },
 
-  async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+  async scheduled(
+    controller: ScheduledController,
+    env: WorkerEnv,
+    ctx: ExecutionContext
+  ): Promise<void> {
     ctx.waitUntil(
       runCronIngestion(env, controller.scheduledTime).catch((err) => {
         console.error(

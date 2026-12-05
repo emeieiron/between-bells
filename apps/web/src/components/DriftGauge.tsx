@@ -44,8 +44,7 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
       };
     });
 
-  const showTension =
-    issuerDots.length >= 2 && (row.liveDispersionBps ?? 0) >= 35;
+  const showTension = issuerDots.length >= 2 && (row.liveDispersionBps ?? 0) >= 35;
   const tensionMinX = showTension ? Math.min(...issuerDots.map((d) => d.x)) : 0;
   const tensionMaxX = showTension ? Math.max(...issuerDots.map((d) => d.x)) : 0;
 
@@ -82,28 +81,14 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
         />
 
         {/* Horizontal track rail */}
-        <line
-          x1={padX}
-          y1={18}
-          x2={W - padX}
-          y2={18}
-          stroke="var(--rule)"
-          strokeWidth={1}
-        />
+        <line x1={padX} y1={18} x2={W - padX} y2={18} stroke="var(--rule)" strokeWidth={1} />
 
         {/* End tick caps */}
         <line x1={padX} y1={14} x2={padX} y2={22} stroke="var(--rule)" strokeWidth={1} />
         <line x1={W - padX} y1={14} x2={W - padX} y2={22} stroke="var(--rule)" strokeWidth={1} />
 
         {/* Center 0.00% prior official close hairline */}
-        <line
-          x1={midX}
-          y1={4}
-          x2={midX}
-          y2={32}
-          stroke="var(--rule-strong)"
-          strokeWidth={1.1}
-        />
+        <line x1={midX} y1={4} x2={midX} y2={32} stroke="var(--rule-strong)" strokeWidth={1.1} />
 
         {/* Cross-issuer tension bar when split > 35 bps */}
         {showTension && (
@@ -197,7 +182,10 @@ export function DriftGauge({ row, scaleBps, theme }: DriftGaugeProps) {
       </svg>
 
       {/* Compact issuer price readout line under gauge */}
-      <div className="flex items-center justify-between gap-2 font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+      <div
+        className="flex items-center justify-between gap-2 font-mono-tabular text-[10px]"
+        style={{ color: 'var(--ink-muted)' }}
+      >
         <span>-{Math.round(scaleBps)}</span>
         <span className="truncate">
           {issuerDots.map((d, idx) => (

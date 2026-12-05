@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type {
   IntradayBasisResponse,
   RwaEcosystemResponse,
@@ -7,11 +6,12 @@ import type {
   StripRow,
   TermStructureBucket,
 } from '@between-bells/shared';
-import { formatBps, formatUsd } from '../lib/format';
+import { useState } from 'react';
 import { DisconnectStrip } from '../components/DisconnectStrip';
 import { DispatchesSection } from '../components/DispatchesSection';
 import { IntradayBasisStrip } from '../components/IntradayBasisStrip';
 import { RwaEcosystemBar } from '../components/RwaEcosystemBar';
+import { formatBps, formatUsd } from '../lib/format';
 
 interface HomePageProps {
   status: StatusResponse | null;
@@ -91,8 +91,13 @@ export function HomePage({
           Between Bells
         </h1>
 
-        <p className="font-serif-editorial mt-2 max-w-3xl text-base sm:text-lg italic leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          Measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities when NYSE and Nasdaq are closed — separating genuine 24/7 price discovery from thin-liquidity overshoots that snap back at the opening bell.
+        <p
+          className="font-serif-editorial mt-2 max-w-3xl text-base sm:text-lg italic leading-relaxed"
+          style={{ color: 'var(--ink-muted)' }}
+        >
+          Measuring the Liquidity-of-Time Premium on Solana tokenized U.S. equities when NYSE and
+          Nasdaq are closed — separating genuine 24/7 price discovery from thin-liquidity overshoots
+          that snap back at the opening bell.
         </p>
 
         {/* 4-Cell Architectural KPI Ribbon */}
@@ -105,26 +110,43 @@ export function HomePage({
               borderRadius: '2px',
             }}
           >
-            <div className="border-b border-r p-3 sm:p-4 lg:border-b-0 min-w-0" style={{ borderColor: 'var(--rule)' }}>
+            <div
+              className="border-b border-r p-3 sm:p-4 lg:border-b-0 min-w-0"
+              style={{ borderColor: 'var(--rule)' }}
+            >
               <div className="micro-label">Off-Hours Volume</div>
               <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold">
                 {formatUsd(activeSession.aggregateVolumeUsd, true)}
               </div>
-              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div
+                className="mt-0.5 text-[10.5px] sm:text-[11px]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {activeSession.tickerCount} tickers · {activeSession.dualIssuerCount} dual-issuer
               </div>
             </div>
 
-            <div className="border-b p-3 sm:p-4 lg:border-b-0 lg:border-r min-w-0" style={{ borderColor: 'var(--rule)' }}>
+            <div
+              className="border-b p-3 sm:p-4 lg:border-b-0 lg:border-r min-w-0"
+              style={{ borderColor: 'var(--rule)' }}
+            >
               <div className="micro-label">
-                {activeSession.status === 'settled' ? 'Median Realized TLP' : 'Median Abs. Live Drift'}
+                {activeSession.status === 'settled'
+                  ? 'Median Realized TLP'
+                  : 'Median Abs. Live Drift'}
               </div>
               <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold">
                 {activeSession.status === 'settled'
-                  ? formatBps(activeSession.medianRealizedTlpBps ?? activeSession.meanRealizedTlpBps, false)
+                  ? formatBps(
+                      activeSession.medianRealizedTlpBps ?? activeSession.meanRealizedTlpBps,
+                      false
+                    )
                   : formatBps(medianAbsLiveDrift, false)}
               </div>
-              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div
+                className="mt-0.5 text-[10.5px] sm:text-[11px]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {activeSession.status === 'settled'
                   ? `Mean ${formatBps(activeSession.meanRealizedTlpBps, false)} (${activeSession.tickerCount} tickers)`
                   : `Live median vs. ${activeSession.closeDate} close`}
@@ -133,10 +155,16 @@ export function HomePage({
 
             <div className="border-r p-3 sm:p-4 min-w-0" style={{ borderColor: 'var(--rule)' }}>
               <div className="micro-label">Peak Cross-Issuer Split</div>
-              <div className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold" style={{ color: 'var(--amber)' }}>
+              <div
+                className="font-mono-tabular mt-1 sm:mt-1.5 text-lg sm:text-2xl font-semibold"
+                style={{ color: 'var(--amber)' }}
+              >
                 {formatBps(activeSession.peakDispersionBps, false)}
               </div>
-              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div
+                className="mt-0.5 text-[10.5px] sm:text-[11px]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 Widest xStocks vs. Backpack split
               </div>
             </div>
@@ -152,7 +180,10 @@ export function HomePage({
                   ? `${activeSession.medianFragilityRatio.toFixed(2)}×`
                   : formatUsd(medianPoolReserve, true)}
               </div>
-              <div className="mt-0.5 text-[10.5px] sm:text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+              <div
+                className="mt-0.5 text-[10.5px] sm:text-[11px]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
                 {activeSession.medianFragilityRatio !== null
                   ? 'Off-hours vs. weekday baseline'
                   : `${status?.trackedPools ?? 23} verified Solana pools`}
@@ -165,7 +196,10 @@ export function HomePage({
       {/* Live Intraday RWA Basis / Off-Hours Closure Mode Switcher */}
       {intraday && intraday.rows.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto border" style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}>
+          <div
+            className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto border"
+            style={{ borderColor: 'var(--rule)', borderRadius: '2px' }}
+          >
             <button
               type="button"
               onClick={() => setViewMode('closure')}
@@ -203,14 +237,22 @@ export function HomePage({
       {error ? (
         <div
           className="mt-8 border p-8 text-center font-mono-tabular text-xs"
-          style={{ borderColor: 'var(--negative)', backgroundColor: 'var(--surface)', color: 'var(--negative)' }}
+          style={{
+            borderColor: 'var(--negative)',
+            backgroundColor: 'var(--surface)',
+            color: 'var(--negative)',
+          }}
         >
           <div>Unable to load tape: {error}</div>
           <button
             type="button"
             onClick={onRetry}
             className="mt-3 cursor-pointer border px-3 py-1 text-[11px] font-semibold uppercase"
-            style={{ borderColor: 'var(--rule-strong)', backgroundColor: 'transparent', color: 'var(--ink)' }}
+            style={{
+              borderColor: 'var(--rule-strong)',
+              backgroundColor: 'transparent',
+              color: 'var(--ink)',
+            }}
           >
             Retry
           </button>
@@ -220,7 +262,11 @@ export function HomePage({
       ) : loading && rows.length === 0 ? (
         <div
           className="mt-8 border p-12 text-center font-mono-tabular text-xs"
-          style={{ borderColor: 'var(--rule)', backgroundColor: 'var(--surface)', color: 'var(--ink-muted)' }}
+          style={{
+            borderColor: 'var(--rule)',
+            backgroundColor: 'var(--surface)',
+            color: 'var(--ink-muted)',
+          }}
         >
           Loading verified Solana tokenized equity tape...
         </div>
@@ -234,7 +280,11 @@ export function HomePage({
       ) : (
         <div
           className="mt-8 border p-12 text-center font-mono-tabular text-xs"
-          style={{ borderColor: 'var(--rule)', backgroundColor: 'var(--surface)', color: 'var(--ink-muted)' }}
+          style={{
+            borderColor: 'var(--rule)',
+            backgroundColor: 'var(--surface)',
+            color: 'var(--ink-muted)',
+          }}
         >
           No ticker metrics archived yet for this session.
         </div>
@@ -249,9 +299,7 @@ export function HomePage({
       />
 
       {/* Global CoinGecko RWA & 24/7 Perpetuals Ecosystem Context */}
-      {rwaEcosystem && (
-        <RwaEcosystemBar data={rwaEcosystem} onSelectTicker={onSelectTicker} />
-      )}
+      {rwaEcosystem && <RwaEcosystemBar data={rwaEcosystem} onSelectTicker={onSelectTicker} />}
 
       {/* Editorial Footer */}
       <footer
@@ -263,14 +311,32 @@ export function HomePage({
         }}
       >
         <div className="inline-flex items-center gap-2">
-          <img src="/favicon.svg" alt="" width={16} height={16} className="h-4 w-4 rounded-[3px] shrink-0" />
+          <img
+            src="/favicon.svg"
+            alt=""
+            width={16}
+            height={16}
+            className="h-4 w-4 rounded-[3px] shrink-0"
+          />
           <strong style={{ color: 'var(--ink)' }}>Between Bells</strong>
         </div>
         <div className="font-mono-tabular flex flex-wrap items-center gap-4">
-          <a href="https://t.me/betweenbells" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
+          <a
+            href="https://t.me/betweenbells"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+            style={{ color: 'var(--ink)' }}
+          >
             Telegram
           </a>
-          <a href="/rss.xml" target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--ink)' }}>
+          <a
+            href="/rss.xml"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+            style={{ color: 'var(--ink)' }}
+          >
             RSS Feed
           </a>
         </div>

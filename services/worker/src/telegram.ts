@@ -1,9 +1,9 @@
-import { getIssuerMeta, type SessionSummary, type StripRow } from '@between-bells/shared';
 import { isIssuerSpecificDepeg } from '@between-bells/analytics';
-import type { D1Store } from './d1-store.js';
-import type { WorkerMetricsService, LiveQuoteSnapshot } from './metrics-service.js';
-import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
+import { getIssuerMeta, type SessionSummary, type StripRow } from '@between-bells/shared';
 import { fetchRwaEcosystem, fetchTickerIntelligence } from './coingecko-intel.js';
+import type { D1Store } from './d1-store.js';
+import type { LiveQuoteSnapshot, WorkerMetricsService } from './metrics-service.js';
+import { renderDossierOgPng, renderSessionOgPng } from './og-card.js';
 import {
   BETWEEN_BELLS_WIDGET_HTML,
   buildWidgetCaption,
@@ -381,7 +381,10 @@ export async function syncTelegramBotConfig(env: TelegramEnv): Promise<{
   };
 }
 
-function buildSettlementCaption(summary: SessionSummary, rows: StripRow[]): {
+function buildSettlementCaption(
+  summary: SessionSummary,
+  rows: StripRow[]
+): {
   caption: string;
   topTicker: string | null;
 } {
@@ -797,7 +800,14 @@ async function sendPngChartForTarget(
       png,
       `between-bells-${s.sessionId}.png`,
       `<b>📊 ${escHtml(s.label)} (${s.status.toUpperCase()})</b> · Off-hours volume <code>${fmtUsd(s.aggregateVolumeUsd, true)}</code>`,
-      [[{ text: 'Open Full Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(s.sessionId)}` }]]
+      [
+        [
+          {
+            text: 'Open Full Tape →',
+            url: `${getPublicOrigin(env)}/session/${encodeURIComponent(s.sessionId)}`,
+          },
+        ],
+      ]
     );
     return;
   }
@@ -905,7 +915,13 @@ export async function handleTelegramUpdate(
         const isRefresh = cmdStr.endsWith(':r');
         if (isRefresh) cmdStr = cmdStr.slice(0, -2);
 
-        const state = await buildWidgetStateForQuery(env, store, metrics, liveQuotes, cmdStr || 't');
+        const state = await buildWidgetStateForQuery(
+          env,
+          store,
+          metrics,
+          liveQuotes,
+          cmdStr || 't'
+        );
         const terminal = renderInteractiveTerminalMessage(state, isPrivate);
 
         const editTarget = cq.inline_message_id
@@ -916,7 +932,9 @@ export async function handleTelegramUpdate(
           tgAnswerCallbackQuery(
             env.TELEGRAM_BOT_TOKEN,
             cq.id,
-            isRefresh ? `Refreshed · ${new Date(state.u * 1000).toISOString().slice(11, 19)} UTC` : undefined
+            isRefresh
+              ? `Refreshed · ${new Date(state.u * 1000).toISOString().slice(11, 19)} UTC`
+              : undefined
           ),
         ]);
         if (!editRes.ok) {
@@ -958,7 +976,15 @@ export async function handleTelegramUpdate(
       .replace(/^_+/, '')
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '');
-    await sendInteractiveWidgetToChat(env, store, metrics, liveQuotes, chatId, msg.chat.type, deepArg);
+    await sendInteractiveWidgetToChat(
+      env,
+      store,
+      metrics,
+      liveQuotes,
+      chatId,
+      msg.chat.type,
+      deepArg
+    );
     return;
   }
 
@@ -1032,7 +1058,14 @@ export async function handleTelegramUpdate(
       png,
       `between-bells-${target.sessionId}.png`,
       lines.join('\n'),
-      [[{ text: 'Open Full Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.sessionId)}` }]]
+      [
+        [
+          {
+            text: 'Open Full Tape →',
+            url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.sessionId)}`,
+          },
+        ],
+      ]
     );
     return;
   }
@@ -1064,7 +1097,11 @@ export async function handleTelegramUpdate(
       fetchTickerIntelligence(env, store, arg, null).catch(() => null),
     ]);
     if (!dossier) {
-      await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, `Dossier unavailable for <code>${escHtml(arg)}</code>.`);
+      await tgSendMessage(
+        env.TELEGRAM_BOT_TOKEN,
+        chatId,
+        `Dossier unavailable for <code>${escHtml(arg)}</code>.`
+      );
       return;
     }
 
@@ -1075,7 +1112,9 @@ export async function handleTelegramUpdate(
       '',
       ...r.issuers.map((iss) => {
         const meta = getIssuerMeta(iss.issuer);
-        const rt = iss.jupiterDepth ? ` · Jup $10K ${iss.jupiterDepth.roundTrip10kBps.toFixed(0)} bps` : '';
+        const rt = iss.jupiterDepth
+          ? ` · Jup $10K ${iss.jupiterDepth.roundTrip10kBps.toFixed(0)} bps`
+          : '';
         return `• <b>${escHtml(iss.tokenSymbol)} (${escHtml(meta.shortLabel)}):</b> <code>${fmtUsd(iss.latestPriceUsd)}</code> (<code>${fmtBps(iss.latestDriftBps)}</code>)${rt}`;
       }),
     ];
@@ -1134,12 +1173,18 @@ export async function handleTelegramUpdate(
       '',
       ...dual.map((r) => {
         const live = r.liveDispersionBps !== null ? `now ${Math.round(r.liveDispersionBps)}` : '';
-        const peak = r.peakDispersionBps !== null ? `peak ${Math.round(r.peakDispersionBps)} bps` : '—';
+        const peak =
+          r.peakDispersionBps !== null ? `peak ${Math.round(r.peakDispersionBps)} bps` : '—';
         return `• <b>${escHtml(r.ticker)}:</b> <code>${peak}</code>${live ? ` (${live})` : ''}${r.isIssuerDepeg ? ' ⚠️ DEPEG' : ''}`;
       }),
     ];
     await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
-      [{ text: 'Inspect Live Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.session_id)}` }],
+      [
+        {
+          text: 'Inspect Live Tape →',
+          url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.session_id)}`,
+        },
+      ],
     ]);
     return;
   }
@@ -1176,13 +1221,17 @@ export async function handleTelegramUpdate(
       '',
       `<b>Issuer Volume Share:</b>`,
       ...eco.issuers.map(
-        (i) => `• ${escHtml(i.name)}: <code>${fmtUsd(i.volume24hUsd, true)}</code> (${i.volumeSharePct}%)${i.trackedInBetweenBells ? ' ✓' : ''}`
+        (i) =>
+          `• ${escHtml(i.name)}: <code>${fmtUsd(i.volume24hUsd, true)}</code> (${i.volumeSharePct}%)${i.trackedInBetweenBells ? ' ✓' : ''}`
       ),
       '',
       `<b>Top 24/7 RWA Perpetuals:</b>`,
-      ...eco.rwaPerpLeaders.slice(0, 4).map(
-        (p) => `• <b>${escHtml(p.symbol)}-PERP:</b> OI <code>${fmtUsd(p.openInterestUsd, true)}</code> · Fund <code>${p.fundingRatePct !== null ? `${p.fundingRatePct >= 0 ? '+' : ''}${p.fundingRatePct.toFixed(4)}%` : '—'}</code>`
-      ),
+      ...eco.rwaPerpLeaders
+        .slice(0, 4)
+        .map(
+          (p) =>
+            `• <b>${escHtml(p.symbol)}-PERP:</b> OI <code>${fmtUsd(p.openInterestUsd, true)}</code> · Fund <code>${p.fundingRatePct !== null ? `${p.fundingRatePct >= 0 ? '+' : ''}${p.fundingRatePct.toFixed(4)}%` : '—'}</code>`
+        ),
     ];
     await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
       [{ text: 'Explore Between Bells →', url: getPublicOrigin(env) }],

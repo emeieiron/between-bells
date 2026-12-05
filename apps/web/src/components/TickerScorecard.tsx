@@ -27,7 +27,9 @@ export function TickerScorecard({
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <span className="micro-label">Cross-Session Track Record · Issuer Accuracy Scorecard</span>
+          <span className="micro-label">
+            Cross-Session Track Record · Issuer Accuracy Scorecard
+          </span>
           <h3 id="scorecard-heading" className="font-serif-editorial mt-1 text-xl font-semibold">
             {history.ticker} Multi-Session Profile ({history.settledSessions} settled)
           </h3>
@@ -43,33 +45,47 @@ export function TickerScorecard({
         style={{ borderColor: 'var(--rule)' }}
       >
         <div>
-          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>Discovery Rate</div>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+            Discovery Rate
+          </div>
           <div className="mt-0.5 text-base font-semibold" style={{ color: 'var(--positive)' }}>
-            {history.priceDiscoveryRatePct !== null ? `${history.priceDiscoveryRatePct.toFixed(0)}%` : '—'}
+            {history.priceDiscoveryRatePct !== null
+              ? `${history.priceDiscoveryRatePct.toFixed(0)}%`
+              : '—'}
           </div>
         </div>
         <div>
-          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>Overshoot / Mirage</div>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+            Overshoot / Mirage
+          </div>
           <div className="mt-0.5 text-base font-semibold" style={{ color: 'var(--negative)' }}>
             {history.mirageRatePct !== null ? `${history.mirageRatePct.toFixed(0)}%` : '—'}
           </div>
         </div>
         <div>
-          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>Median TLP</div>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+            Median TLP
+          </div>
           <div className="mt-0.5 text-base font-semibold">
             {formatBps(history.medianRealizedTlpBps, false)}
           </div>
         </div>
         <div>
-          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>Median Split</div>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+            Median Split
+          </div>
           <div className="mt-0.5 text-base font-semibold" style={{ color: 'var(--amber)' }}>
             {formatBps(history.medianPeakDispersionBps, false)}
           </div>
         </div>
         <div>
-          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>Med. Convergence</div>
+          <div className="text-[10px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+            Med. Convergence
+          </div>
           <div className="mt-0.5 text-base font-semibold">
-            {history.medianConvergenceMinutes !== null ? `${history.medianConvergenceMinutes} min` : '—'}
+            {history.medianConvergenceMinutes !== null
+              ? `${history.medianConvergenceMinutes} min`
+              : '—'}
           </div>
         </div>
       </div>
@@ -77,7 +93,9 @@ export function TickerScorecard({
       {/* Head-to-Head Issuer Scorecard */}
       {history.issuerScorecard.length > 0 && (
         <div className="mt-4">
-          <div className="micro-label mb-2">Issuer Tracking Scorecard vs. Official NYSE/Nasdaq Open</div>
+          <div className="micro-label mb-2">
+            Issuer Tracking Scorecard vs. Official NYSE/Nasdaq Open
+          </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {history.issuerScorecard.map((sc) => {
               const meta = getIssuerMeta(sc.issuer);
@@ -99,12 +117,18 @@ export function TickerScorecard({
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
                     <div>
-                      <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Med |Err| Open</div>
+                      <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+                        Med |Err| Open
+                      </div>
                       <strong>{formatBps(sc.medianAbsOpenErrorBps, false)}</strong>
                     </div>
                     <div>
-                      <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Depegs</div>
-                      <strong style={{ color: sc.depegCount > 0 ? 'var(--negative)' : 'var(--positive)' }}>
+                      <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>
+                        Depegs
+                      </div>
+                      <strong
+                        style={{ color: sc.depegCount > 0 ? 'var(--negative)' : 'var(--positive)' }}
+                      >
                         {sc.depegCount}
                       </strong>
                     </div>
@@ -136,13 +160,28 @@ export function TickerScorecard({
         >
           <table className="w-full border-collapse font-mono-tabular text-xs">
             <thead>
-              <tr className="border-b text-left" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--rule-strong)' }}>
-                <th scope="col" className="micro-label px-3 py-2">Session</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Wall St Gap</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Realized TLP</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Peak Split</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Volume</th>
-                <th scope="col" className="micro-label px-3 py-2 text-right">Verdict</th>
+              <tr
+                className="border-b text-left"
+                style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--rule-strong)' }}
+              >
+                <th scope="col" className="micro-label px-3 py-2">
+                  Session
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Wall St Gap
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Realized TLP
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Peak Split
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Volume
+                </th>
+                <th scope="col" className="micro-label px-3 py-2 text-right">
+                  Verdict
+                </th>
               </tr>
             </thead>
             <tbody>

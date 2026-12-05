@@ -28,7 +28,9 @@ export function buildRssFeedXml(params: {
       kind: 'opening_settlement',
       session_id: s.sessionId,
       title: `${s.label} — ${s.editorialHeadline}`,
-      summary: s.editorialSummary ?? `${s.tickerCount} tickers settled across ${s.durationHours}h closure.`,
+      summary:
+        s.editorialSummary ??
+        `${s.tickerCount} tickers settled across ${s.durationHours}h closure.`,
       link_path: `/session/${encodeURIComponent(s.sessionId)}`,
       pub_ts: s.openTs + 300,
     });
@@ -38,14 +40,18 @@ export function buildRssFeedXml(params: {
   }
 
   const items = [...byId.values()].sort((a, b) => b.pub_ts - a.pub_ts).slice(0, 40);
-  const lastBuild = items[0] ? new Date(items[0].pub_ts * 1000).toUTCString() : new Date().toUTCString();
+  const lastBuild = items[0]
+    ? new Date(items[0].pub_ts * 1000).toUTCString()
+    : new Date().toUTCString();
 
   const itemsXml = items
     .map((item) => {
       const link = `${cleanOrigin}${item.link_path}`;
       const pubDate = new Date(item.pub_ts * 1000).toUTCString();
       const category =
-        item.kind === 'sunday_pre_futures' ? 'Sunday Pre-Futures Brief' : '09:35 ET Opening Settlement';
+        item.kind === 'sunday_pre_futures'
+          ? 'Sunday Pre-Futures Brief'
+          : '09:35 ET Opening Settlement';
       return [
         `    <item>`,
         `      <title>${escapeXml(item.title)}</title>`,

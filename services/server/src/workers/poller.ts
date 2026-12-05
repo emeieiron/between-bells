@@ -1,7 +1,7 @@
-import { getMarketRegimeAt, type SseEvent } from '@between-bells/shared';
 import { computeDriftBps } from '@between-bells/analytics';
-import type { BetweenBellsDb, DbPool } from '../db/database.js';
+import { getMarketRegimeAt, type SseEvent } from '@between-bells/shared';
 import type { CoinGeckoRestClient } from '../coingecko/rest-client.js';
+import type { BetweenBellsDb, DbPool } from '../db/database.js';
 
 export class SnapshotPoller {
   private readonly db: BetweenBellsDb;
@@ -87,7 +87,9 @@ export class SnapshotPoller {
 
         if (this.onEvent) {
           const refClose = this.getRefCloseUsd ? this.getRefCloseUsd(pool.ticker) : null;
-          const driftBps = refClose ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100 : null;
+          const driftBps = refClose
+            ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100
+            : null;
           this.onEvent({
             type: 'price_tick',
             poolAddress: addr,

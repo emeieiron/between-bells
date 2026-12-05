@@ -87,14 +87,16 @@ export function verdictMeta(verdict: VerdictType): {
         label: 'PRICE DISCOVERY',
         shortLabel: 'DISCOVERY',
         tone: 'positive',
-        description: 'Solana off-hours move predicted ≥70% of the official opening gap in the right direction.',
+        description:
+          'Solana off-hours move predicted ≥70% of the official opening gap in the right direction.',
       };
     case 'PARTIAL_OVERSHOOT':
       return {
         label: 'PARTIAL OVERSHOOT',
         shortLabel: 'OVERSHOOT',
         tone: 'amber',
-        description: 'Direction matched the bell, but 30%–70% of the off-hours drift snapped back at open.',
+        description:
+          'Direction matched the bell, but 30%–70% of the off-hours drift snapped back at open.',
       };
     case 'MIRAGE_REVERSAL':
       return {
@@ -108,14 +110,16 @@ export function verdictMeta(verdict: VerdictType): {
         label: 'STALE TAPE',
         shortLabel: 'STALE',
         tone: 'muted',
-        description: 'Wall Street gapped significantly while on-chain pools stayed anchored to the prior close.',
+        description:
+          'Wall Street gapped significantly while on-chain pools stayed anchored to the prior close.',
       };
     case 'QUIET_TAPE':
       return {
         label: 'QUIET TAPE',
         shortLabel: 'QUIET',
         tone: 'muted',
-        description: 'Both Solana and Wall Street stayed within ±15 bps of the prior closing price.',
+        description:
+          'Both Solana and Wall Street stayed within ±15 bps of the prior closing price.',
       };
   }
 }

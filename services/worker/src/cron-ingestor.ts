@@ -1,4 +1,10 @@
 import {
+  computeAnnualizedVolatility,
+  computeDriftBps,
+  median,
+  round,
+} from '@between-bells/analytics';
+import {
   getClosureWindowForCloseDate,
   getMarketClockState,
   getMarketRegimeAt,
@@ -6,7 +12,6 @@ import {
   type OhlcvCandle,
   type SwapPrint,
 } from '@between-bells/shared';
-import { computeAnnualizedVolatility, computeDriftBps, median, round } from '@between-bells/analytics';
 import {
   D1Store,
   type DbBenchmarkCandle,
@@ -86,7 +91,11 @@ async function cgFetch<T>(
   } catch (err) {
     counters.errors += 1;
     console.warn(
-      JSON.stringify({ event: 'cg_fetch_error', path, error: err instanceof Error ? err.message : String(err) })
+      JSON.stringify({
+        event: 'cg_fetch_error',
+        path,
+        error: err instanceof Error ? err.message : String(err),
+      })
     );
     return null;
   }
@@ -118,7 +127,9 @@ async function fetchYahooAnchor(
       }
     );
     if (!res.ok) {
-      console.warn(JSON.stringify({ event: 'yahoo_anchor_http_error', ticker, status: res.status }));
+      console.warn(
+        JSON.stringify({ event: 'yahoo_anchor_http_error', ticker, status: res.status })
+      );
       return null;
     }
     const json = (await res.json()) as {
@@ -168,7 +179,11 @@ async function fetchYahooAnchor(
     };
   } catch (err) {
     console.warn(
-      JSON.stringify({ event: 'yahoo_anchor_error', ticker, error: err instanceof Error ? err.message : String(err) })
+      JSON.stringify({
+        event: 'yahoo_anchor_error',
+        ticker,
+        error: err instanceof Error ? err.message : String(err),
+      })
     );
     return null;
   }
@@ -280,7 +295,8 @@ async function probeJupiterDepth(
     round_trip_1k_bps: round(rt1k, 1),
     round_trip_10k_bps: round(rt10k, 1),
     buy_impact_10k_bps: Number.isFinite(imp10k) ? round(Math.max(0, imp10k), 1) : null,
-    buy_impact_25k_bps: imp25k !== null && Number.isFinite(imp25k) ? round(Math.max(0, imp25k), 1) : null,
+    buy_impact_25k_bps:
+      imp25k !== null && Number.isFinite(imp25k) ? round(Math.max(0, imp25k), 1) : null,
     market_regime: regime,
   };
 }
@@ -335,10 +351,7 @@ async function fetchBenchmark5m(symbol: string): Promise<DbBenchmarkCandle[]> {
  * 6. Two-stage settlement: live -> settling (at 09:35 ET, refreshes every 5m) -> settled (at openTs + 4h)
  * 7. Active live session metrics refreshed every 2m + Sunday 18:00 ET Pre-Futures RSS/Telegram digest + daily pool_baselines & 180d/365d retention
  */
-export async function runCronIngestion(
-  env: CronEnv,
-  scheduledTimeMs: number
-): Promise<void> {
+export async function runCronIngestion(env: CronEnv, scheduledTimeMs: number): Promise<void> {
   const apiKey = env.COINGECKO_PRO_API_KEY;
   if (!apiKey) {
     console.error(JSON.stringify({ event: 'cron_skip', reason: 'missing COINGECKO_PRO_API_KEY' }));
@@ -353,10 +366,7 @@ export async function runCronIngestion(
   const regime = getMarketRegimeAt(nowTs);
   const ny = getNyParts(nowTs);
 
-  const [pools, instruments] = await Promise.all([
-    store.getActivePools(),
-    store.getInstruments(),
-  ]);
+  const [pools, instruments] = await Promise.all([store.getActivePools(), store.getInstruments()]);
   if (pools.length === 0) return;
 
   const cgCounters = { calls: 0, errors: 0 };
@@ -392,7 +402,9 @@ export async function runCronIngestion(
           open_usd: anchor.openUsd,
           next_close_usd: anchor.nextCloseUsd,
           volatility_30d_ann: anchor.volatility30dAnn,
-          source_provider: anchor.closeDateExact ? anchor.provider : `${anchor.provider}_provisional`,
+          source_provider: anchor.closeDateExact
+            ? anchor.provider
+            : `${anchor.provider}_provisional`,
           captured_at: nowTs,
         });
         await store.updateInstrumentVolatility(inst.ticker, anchor.volatility30dAnn);
@@ -428,7 +440,9 @@ export async function runCronIngestion(
           ts: nowTs,
           price_usd: priceUsd,
           reserve_usd: Number.isFinite(reserveUsd) ? reserveUsd : 0,
-          volume_24h_usd: item.attributes.volume_usd?.h24 ? Number(item.attributes.volume_usd.h24) : null,
+          volume_24h_usd: item.attributes.volume_usd?.h24
+            ? Number(item.attributes.volume_usd.h24)
+            : null,
           tx_count_5m:
             (item.attributes.transactions?.m5?.buys ?? 0) +
             (item.attributes.transactions?.m5?.sells ?? 0),
@@ -480,7 +494,9 @@ export async function runCronIngestion(
       }
 
       const ohlcv = await cgFetch<{
-        data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } };
+        data?: {
+          attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> };
+        };
       }>(
         env.COINGECKO_REST_BASE,
         apiKey,
@@ -539,7 +555,9 @@ export async function runCronIngestion(
           side: a.kind === 'sell' ? 'sell' : 'buy',
           priceUsd,
           volumeUsd,
-          tokenAmount: Number.isFinite(Number(fromIsTarget ? a.from_token_amount : a.to_token_amount))
+          tokenAmount: Number.isFinite(
+            Number(fromIsTarget ? a.from_token_amount : a.to_token_amount)
+          )
             ? Number(fromIsTarget ? a.from_token_amount : a.to_token_amount)
             : null,
           makerAddress: a.tx_from_address,
@@ -573,9 +591,7 @@ export async function runCronIngestion(
   }
 
   // 6. Two-stage settlement: live -> settling (at open_ts + 300s, grace cap open_ts + 3600s) -> settled (at open_ts + 4h + 600s)
-  const readyToSettle = allSessions.filter(
-    (s) => s.status === 'live' && nowTs >= s.open_ts + 300
-  );
+  const readyToSettle = allSessions.filter((s) => s.status === 'live' && nowTs >= s.open_ts + 300);
   for (const s of readyToSettle) {
     const win = getClosureWindowForCloseDate(s.close_date);
     const existingRefs = new Map(
@@ -673,7 +689,13 @@ export async function runCronIngestion(
     });
     await store.upsertPoolBaselinesBatch(baselines);
     await store.pruneOldRows(nowTs);
-    console.log(JSON.stringify({ event: 'daily_baselines_and_prune', date: ny.dateStr, pools: baselines.length }));
+    console.log(
+      JSON.stringify({
+        event: 'daily_baselines_and_prune',
+        date: ny.dateStr,
+        pools: baselines.length,
+      })
+    );
   }
 
   if (cgCounters.calls > 0) {

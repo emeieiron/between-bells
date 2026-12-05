@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import type { OhlcvCandle, StripRow } from '@between-bells/shared';
+import { describe, expect, it } from 'vitest';
 import {
   computeAnnualizedVolatility,
   computeConvergenceMinutes,
@@ -88,10 +88,34 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     const closeTs = 1_700_000_000;
     const wkndOpenTs = closeTs + 65.5 * 3600;
     const ovnOpenTs = closeTs + 17.5 * 3600;
-    const b0 = computeModelBandBps({ ts: closeTs, closeTs, openTs: wkndOpenTs, sigmaAnn: 0.5, sessionType: 'weekend' });
-    const bMid = computeModelBandBps({ ts: closeTs + 32.75 * 3600, closeTs, openTs: wkndOpenTs, sigmaAnn: 0.5, sessionType: 'weekend' });
-    const bEndWknd = computeModelBandBps({ ts: wkndOpenTs, closeTs, openTs: wkndOpenTs, sigmaAnn: 0.5, sessionType: 'weekend' });
-    const bEndOvn = computeModelBandBps({ ts: ovnOpenTs, closeTs, openTs: ovnOpenTs, sigmaAnn: 0.5, sessionType: 'overnight' });
+    const b0 = computeModelBandBps({
+      ts: closeTs,
+      closeTs,
+      openTs: wkndOpenTs,
+      sigmaAnn: 0.5,
+      sessionType: 'weekend',
+    });
+    const bMid = computeModelBandBps({
+      ts: closeTs + 32.75 * 3600,
+      closeTs,
+      openTs: wkndOpenTs,
+      sigmaAnn: 0.5,
+      sessionType: 'weekend',
+    });
+    const bEndWknd = computeModelBandBps({
+      ts: wkndOpenTs,
+      closeTs,
+      openTs: wkndOpenTs,
+      sigmaAnn: 0.5,
+      sessionType: 'weekend',
+    });
+    const bEndOvn = computeModelBandBps({
+      ts: ovnOpenTs,
+      closeTs,
+      openTs: ovnOpenTs,
+      sigmaAnn: 0.5,
+      sessionType: 'overnight',
+    });
 
     expect(b0).toBe(0);
     expect(bMid).toBeGreaterThan(0);
@@ -103,11 +127,40 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     const openTs = 1_700_000_000;
     // Bar 0 wicks down to 100.0 (touching open) but closes at 101.6 (+160 bps away!) -> MUST NOT return 0 min!
     const candles = [
-      { poolAddress: 'p', timeframe: '5m' as const, ts: openTs, open: 102, high: 102.2, low: 100.0, close: 101.6, volumeUsd: 1000 },
-      { poolAddress: 'p', timeframe: '5m' as const, ts: openTs + 300, open: 101.6, high: 101.6, low: 100.8, close: 100.9, volumeUsd: 1000 },
-      { poolAddress: 'p', timeframe: '5m' as const, ts: openTs + 900, open: 100.9, high: 100.9, low: 100.1, close: 100.2, volumeUsd: 1000 },
+      {
+        poolAddress: 'p',
+        timeframe: '5m' as const,
+        ts: openTs,
+        open: 102,
+        high: 102.2,
+        low: 100.0,
+        close: 101.6,
+        volumeUsd: 1000,
+      },
+      {
+        poolAddress: 'p',
+        timeframe: '5m' as const,
+        ts: openTs + 300,
+        open: 101.6,
+        high: 101.6,
+        low: 100.8,
+        close: 100.9,
+        volumeUsd: 1000,
+      },
+      {
+        poolAddress: 'p',
+        timeframe: '5m' as const,
+        ts: openTs + 900,
+        open: 100.9,
+        high: 100.9,
+        low: 100.1,
+        close: 100.2,
+        volumeUsd: 1000,
+      },
     ];
-    expect(computeConvergenceMinutes({ candles, officialOpenUsd: 100, openTs, toleranceBps: 25 })).toBe(15);
+    expect(
+      computeConvergenceMinutes({ candles, officialOpenUsd: 100, openTs, toleranceBps: 25 })
+    ).toBe(15);
 
     // Intraday spot override: if NYSE spot moved up to 101.5 at openTs + 300, close=100.9 is NOT converged,
     // whereas if NYSE spot is 100.8 at openTs + 300, close=100.9 IS converged at 5 min!
@@ -167,9 +220,36 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     // Post-open 14:30Z candle (ts === openTs) spiked to $640.83 (vol $39,908).
     const openTs = 1_796_049_000; // 2026-11-30T14:30:00Z
     const candles: OhlcvCandle[] = [
-      { poolAddress: 'meta', timeframe: '5m', ts: openTs - 600, open: 630.8, high: 631.2, low: 630.5, close: 630.9, volumeUsd: 2100 },
-      { poolAddress: 'meta', timeframe: '5m', ts: openTs - 300, open: 630.9, high: 631.3, low: 630.8, close: 631.07, volumeUsd: 6394 },
-      { poolAddress: 'meta', timeframe: '5m', ts: openTs, open: 631.07, high: 641.2, low: 630.83, close: 640.83, volumeUsd: 39908 },
+      {
+        poolAddress: 'meta',
+        timeframe: '5m',
+        ts: openTs - 600,
+        open: 630.8,
+        high: 631.2,
+        low: 630.5,
+        close: 630.9,
+        volumeUsd: 2100,
+      },
+      {
+        poolAddress: 'meta',
+        timeframe: '5m',
+        ts: openTs - 300,
+        open: 630.9,
+        high: 631.3,
+        low: 630.8,
+        close: 631.07,
+        volumeUsd: 6394,
+      },
+      {
+        poolAddress: 'meta',
+        timeframe: '5m',
+        ts: openTs,
+        open: 631.07,
+        high: 641.2,
+        low: 630.83,
+        close: 640.83,
+        volumeUsd: 39908,
+      },
     ];
 
     const preOpen = computePreOpenPrice(candles, openTs, 1800);
@@ -217,7 +297,9 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     // Part A: G1 message for a different SPYx pool ($1.96M TVL) must NOT match our tracked $213K pool
     const trackedPoolAddr = 'SPY_TRACKED_213K_POOL';
     const otherTopTvlPoolAddr = 'SPY_OTHER_1960K_POOL';
-    const poolsByAddr = new Map([[trackedPoolAddr, { pool_address: trackedPoolAddr, ticker: 'SPY' }]]);
+    const poolsByAddr = new Map([
+      [trackedPoolAddr, { pool_address: trackedPoolAddr, ticker: 'SPY' }],
+    ]);
 
     expect(matchG1TrackedPool(poolsByAddr, otherTopTvlPoolAddr)).toBeUndefined();
     expect(matchG1TrackedPool(poolsByAddr, undefined)).toBeUndefined();
@@ -304,10 +386,46 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     const darkStart = 1_795_800_000;
     const darkEnd = 1_795_900_000;
     const candles: OhlcvCandle[] = [
-      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 300, open: 629, high: 629.5, low: 628.8, close: 629.2, volumeUsd: 1200 },
-      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 600, open: 605.18, high: 605.18, low: 605.18, close: 605.18, volumeUsd: 0.01755 },
-      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 900, open: 601.0, high: 601.0, low: 601.0, close: 601.0, volumeUsd: 0 },
-      { poolAddress: 'bp-meta', timeframe: '5m', ts: darkStart + 1200, open: 629.2, high: 630.4, low: 629.1, close: 630.2, volumeUsd: 850 },
+      {
+        poolAddress: 'bp-meta',
+        timeframe: '5m',
+        ts: darkStart + 300,
+        open: 629,
+        high: 629.5,
+        low: 628.8,
+        close: 629.2,
+        volumeUsd: 1200,
+      },
+      {
+        poolAddress: 'bp-meta',
+        timeframe: '5m',
+        ts: darkStart + 600,
+        open: 605.18,
+        high: 605.18,
+        low: 605.18,
+        close: 605.18,
+        volumeUsd: 0.01755,
+      },
+      {
+        poolAddress: 'bp-meta',
+        timeframe: '5m',
+        ts: darkStart + 900,
+        open: 601.0,
+        high: 601.0,
+        low: 601.0,
+        close: 601.0,
+        volumeUsd: 0,
+      },
+      {
+        poolAddress: 'bp-meta',
+        timeframe: '5m',
+        ts: darkStart + 1200,
+        open: 629.2,
+        high: 630.4,
+        low: 629.1,
+        close: 630.2,
+        volumeUsd: 850,
+      },
     ];
 
     const filtered = filterMeaningfulCandles(candles);
@@ -317,7 +435,16 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     // Pure zero-volume ghost candles must return empty (never treated as traded prices)
     expect(
       filterMeaningfulCandles([
-        { poolAddress: 'ghost', timeframe: '5m', ts: darkStart, open: 500, high: 500, low: 500, close: 500, volumeUsd: 0 },
+        {
+          poolAddress: 'ghost',
+          timeframe: '5m',
+          ts: darkStart,
+          open: 500,
+          high: 500,
+          low: 500,
+          close: 500,
+          volumeUsd: 0,
+        },
       ])
     ).toHaveLength(0);
 
@@ -351,10 +478,7 @@ describe('Between Bells Analytics Engine (TLP)', () => {
     const secondaryDepegRow = {
       isDualIssuer: true,
       officialOpenUsd: 256.69,
-      issuers: [
-        { preOpenPriceUsd: 255.76 },
-        { preOpenPriceUsd: 241.28 },
-      ],
+      issuers: [{ preOpenPriceUsd: 255.76 }, { preOpenPriceUsd: 241.28 }],
     } as unknown as StripRow;
     expect(isIssuerSpecificDepeg(secondaryDepegRow)).toBe(true);
 

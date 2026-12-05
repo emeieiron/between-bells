@@ -1,10 +1,6 @@
 import type { DossierResponse } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
-import {
-  getClosureTradingDayEquiv,
-  MIN_CANDLE_VOLUME_USD,
-  TRADING_DAYS_PER_YEAR,
-} from './tlp.js';
+import { getClosureTradingDayEquiv, MIN_CANDLE_VOLUME_USD, TRADING_DAYS_PER_YEAR } from './tlp.js';
 
 export interface JupyterNotebook {
   nbformat: 4;
@@ -294,11 +290,46 @@ export function buildReplicationNotebook(dossier: DossierResponse): JupyterNoteb
     },
     cells: [
       { cell_type: 'markdown', id: 'cell-1', metadata: {}, source: toLines(mdHeader) },
-      { cell_type: 'code', id: 'cell-2', metadata: {}, execution_count: null, outputs: [], source: toLines(cellSetup) },
-      { cell_type: 'code', id: 'cell-3', metadata: {}, execution_count: null, outputs: [], source: toLines(cellFetch) },
-      { cell_type: 'code', id: 'cell-4', metadata: {}, execution_count: null, outputs: [], source: toLines(cellMath) },
-      { cell_type: 'code', id: 'cell-5', metadata: {}, execution_count: null, outputs: [], source: toLines(cellPlot) },
-      { cell_type: 'code', id: 'cell-6', metadata: {}, execution_count: null, outputs: [], source: toLines(cellVerify) },
+      {
+        cell_type: 'code',
+        id: 'cell-2',
+        metadata: {},
+        execution_count: null,
+        outputs: [],
+        source: toLines(cellSetup),
+      },
+      {
+        cell_type: 'code',
+        id: 'cell-3',
+        metadata: {},
+        execution_count: null,
+        outputs: [],
+        source: toLines(cellFetch),
+      },
+      {
+        cell_type: 'code',
+        id: 'cell-4',
+        metadata: {},
+        execution_count: null,
+        outputs: [],
+        source: toLines(cellMath),
+      },
+      {
+        cell_type: 'code',
+        id: 'cell-5',
+        metadata: {},
+        execution_count: null,
+        outputs: [],
+        source: toLines(cellPlot),
+      },
+      {
+        cell_type: 'code',
+        id: 'cell-6',
+        metadata: {},
+        execution_count: null,
+        outputs: [],
+        source: toLines(cellVerify),
+      },
     ],
   };
 }

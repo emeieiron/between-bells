@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
 import type { MarketClockState, SessionSummary } from '@between-bells/shared';
+import { useEffect, useRef, useState } from 'react';
 import { formatCountdown, regimeLabel } from '../lib/format';
 
 interface MarketClockProps {
@@ -86,7 +86,13 @@ export function MarketClock({
             />
             <span>BETWEEN BELLS</span>
           </button>
-          <span className="hidden xs:inline sm:inline" style={{ color: 'var(--rule)' }} aria-hidden="true">|</span>
+          <span
+            className="hidden xs:inline sm:inline"
+            style={{ color: 'var(--rule)' }}
+            aria-hidden="true"
+          >
+            |
+          </span>
           <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] sm:text-[10.5px] tracking-wide whitespace-nowrap min-w-0">
             <span
               className="live-dot inline-block h-2 w-2 rounded-full shrink-0"
@@ -96,15 +102,17 @@ export function MarketClock({
               aria-hidden="true"
             />
             <span className="font-semibold hidden md:inline" style={{ color: 'var(--ink)' }}>
-              {clock ? (isClosed ? `NYSE CLOSED · ${regimeLabel(clock.regime)}` : 'NYSE OPEN · LIVE BASIS') : 'SYNCING'}
+              {clock
+                ? isClosed
+                  ? `NYSE CLOSED · ${regimeLabel(clock.regime)}`
+                  : 'NYSE OPEN · LIVE BASIS'
+                : 'SYNCING'}
             </span>
             <span className="font-semibold md:hidden" style={{ color: 'var(--ink)' }}>
               {clock ? (isClosed ? 'CLOSED' : 'OPEN') : 'SYNC'}
             </span>
             {clock && (
-              <span style={{ color: 'var(--ink-muted)' }}>
-                · {formatCountdown(secondsLeft)}
-              </span>
+              <span style={{ color: 'var(--ink-muted)' }}>· {formatCountdown(secondsLeft)}</span>
             )}
           </div>
         </div>
@@ -118,7 +126,11 @@ export function MarketClock({
               color: 'var(--ink-muted)',
               borderRadius: '2px',
             }}
-            title={wsConnected ? 'CoinGecko 4-channel WebSocket streaming live (Trade, Price, OHLCV, PoolStats)' : 'CoinGecko Pro REST cache'}
+            title={
+              wsConnected
+                ? 'CoinGecko 4-channel WebSocket streaming live (Trade, Price, OHLCV, PoolStats)'
+                : 'CoinGecko Pro REST cache'
+            }
           >
             <span
               className="inline-block h-1.5 w-1.5 rounded-full"
@@ -167,9 +179,15 @@ export function MarketClock({
               backgroundColor: 'transparent',
               color: 'var(--ink)',
             }}
-            aria-label={theme === 'light' ? 'Switch to Bloomberg Ink dark theme' : 'Switch to Editorial Paper light theme'}
+            aria-label={
+              theme === 'light'
+                ? 'Switch to Bloomberg Ink dark theme'
+                : 'Switch to Editorial Paper light theme'
+            }
           >
-            <span className="hidden sm:inline">{theme === 'light' ? 'PAPER / INK' : 'INK / PAPER'}</span>
+            <span className="hidden sm:inline">
+              {theme === 'light' ? 'PAPER / INK' : 'INK / PAPER'}
+            </span>
             <span className="sm:hidden">{theme === 'light' ? 'INK' : 'PAPER'}</span>
           </button>
         </div>
@@ -185,7 +203,9 @@ export function MarketClock({
             const shortTitle =
               s.status === 'live'
                 ? 'LIVE TAPE'
-                : s.label.replace(' · Black Friday Wknd', ' · Black Fri').replace(' · Overnight', ' · Ovn');
+                : s.label
+                    .replace(' · Black Friday Wknd', ' · Black Fri')
+                    .replace(' · Overnight', ' · Ovn');
             return (
               <button
                 key={s.sessionId}
@@ -209,28 +229,29 @@ export function MarketClock({
               </button>
             );
           })}
-          {extraSessions.length > 0 && (() => {
-            const archiveActive = extraSessions.some((s) => s.sessionId === selectedSessionId);
-            return (
-              <select
-                name="session-archive"
-                aria-label="More sessions"
-                data-active={archiveActive ? 'true' : 'false'}
-                value={archiveActive ? selectedSessionId ?? '' : ''}
-                onChange={(e) => {
-                  if (e.target.value) onSelectSession(e.target.value);
-                }}
-                className="session-select font-mono-tabular cursor-pointer"
-              >
-                <option value="">Archive ({extraSessions.length})</option>
-                {extraSessions.map((s) => (
-                  <option key={s.sessionId} value={s.sessionId}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            );
-          })()}
+          {extraSessions.length > 0 &&
+            (() => {
+              const archiveActive = extraSessions.some((s) => s.sessionId === selectedSessionId);
+              return (
+                <select
+                  name="session-archive"
+                  aria-label="More sessions"
+                  data-active={archiveActive ? 'true' : 'false'}
+                  value={archiveActive ? (selectedSessionId ?? '') : ''}
+                  onChange={(e) => {
+                    if (e.target.value) onSelectSession(e.target.value);
+                  }}
+                  className="session-select font-mono-tabular cursor-pointer"
+                >
+                  <option value="">Archive ({extraSessions.length})</option>
+                  {extraSessions.map((s) => (
+                    <option key={s.sessionId} value={s.sessionId}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              );
+            })()}
         </nav>
       </div>
     </header>

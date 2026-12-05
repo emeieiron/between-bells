@@ -1,3 +1,4 @@
+import { computeDriftBps, round } from '@between-bells/analytics';
 import type {
   IssuerHolderAnalytics,
   PerpUnderlyingSnapshot,
@@ -10,7 +11,6 @@ import type {
   TokenTopHolder,
   TokenTopTrader,
 } from '@between-bells/shared';
-import { computeDriftBps, round } from '@between-bells/analytics';
 import type { D1Store } from './d1-store.js';
 
 interface CgIntelEnv {
@@ -69,10 +69,19 @@ function mapUnderlying(u: RawDerivativeUnderlying): PerpUnderlyingSnapshot | nul
     name: u.name ?? u.symbol.toUpperCase(),
     underlyingType: u.underlying_type === 'rwa' ? 'rwa' : 'coin',
     priceUsd: round(price, price >= 100 ? 2 : 4),
-    priceChange24hPct: num(u.price_change_percentage_24h) !== null ? round(num(u.price_change_percentage_24h)!, 2) : null,
+    priceChange24hPct:
+      num(u.price_change_percentage_24h) !== null
+        ? round(num(u.price_change_percentage_24h)!, 2)
+        : null,
     openInterestUsd: Math.round(oi),
-    oiChange1hPct: num(u.open_interest_change_percentage_1h) !== null ? round(num(u.open_interest_change_percentage_1h)!, 2) : null,
-    oiChange24hPct: num(u.open_interest_change_percentage_24h) !== null ? round(num(u.open_interest_change_percentage_24h)!, 2) : null,
+    oiChange1hPct:
+      num(u.open_interest_change_percentage_1h) !== null
+        ? round(num(u.open_interest_change_percentage_1h)!, 2)
+        : null,
+    oiChange24hPct:
+      num(u.open_interest_change_percentage_24h) !== null
+        ? round(num(u.open_interest_change_percentage_24h)!, 2)
+        : null,
     // CoinGecko /derivatives/underlyings already reports funding_rate in percentage points (e.g. 0.0026 = 0.0026%)
     fundingRatePct: funding !== null ? round(funding, 4) : null,
     volume24hUsd: Math.round(vol ?? 0),
@@ -107,57 +116,52 @@ export async function fetchTickerIntelligence(
   const trackedSet = new Set(ordered.map((p) => p.pool_address));
 
   // Fire all CoinGecko Pro API calls in parallel (~8-10 subrequests total, well under 50 cap)
-  const [
-    tickerBatches,
-    multiPoolBatches,
-    topTradersRaw,
-    holderBatches,
-    underlyingsRaw,
-  ] = await Promise.all([
-    Promise.all(
-      ordered.map(async (p) => {
-        if (!p.coingecko_coin_id) return { pool: p, tickers: [] as RawCoinTicker[] };
-        const res = await cgGet<{ tickers?: RawCoinTicker[] }>(
-          env,
-          `/coins/${encodeURIComponent(p.coingecko_coin_id)}/tickers?depth=true&include_exchange_logo=false`
-        );
-        return { pool: p, tickers: res?.tickers ?? [] };
-      })
-    ),
-    Promise.all(
-      ordered.map(async (p) => {
-        const res = await cgGet<{ data?: RawSolanaPool[] }>(
-          env,
-          `/onchain/networks/solana/tokens/${p.mint_address}/pools?page=1`
-        );
-        return { pool: p, pools: res?.data ?? [] };
-      })
-    ),
-    cgGet<{ data?: { attributes?: { traders?: RawTopTrader[] } } }>(
-      env,
-      `/onchain/networks/solana/tokens/${primary.mint_address}/top_traders?traders=10`
-    ),
-    Promise.all(
-      ordered.map(async (p) => {
-        const [topH, chartH] = await Promise.all([
-          cgGet<{ data?: { attributes?: { holders?: RawTopHolder[] } } }>(
+  const [tickerBatches, multiPoolBatches, topTradersRaw, holderBatches, underlyingsRaw] =
+    await Promise.all([
+      Promise.all(
+        ordered.map(async (p) => {
+          if (!p.coingecko_coin_id) return { pool: p, tickers: [] as RawCoinTicker[] };
+          const res = await cgGet<{ tickers?: RawCoinTicker[] }>(
             env,
-            `/onchain/networks/solana/tokens/${p.mint_address}/top_holders?holders=10`
-          ),
-          cgGet<{ data?: { attributes?: { token_holders_list?: Array<[string, number]> } } }>(
+            `/coins/${encodeURIComponent(p.coingecko_coin_id)}/tickers?depth=true&include_exchange_logo=false`
+          );
+          return { pool: p, tickers: res?.tickers ?? [] };
+        })
+      ),
+      Promise.all(
+        ordered.map(async (p) => {
+          const res = await cgGet<{ data?: RawSolanaPool[] }>(
             env,
-            `/onchain/networks/solana/tokens/${p.mint_address}/holders_chart?days=30`
-          ),
-        ]);
-        return {
-          pool: p,
-          holders: topH?.data?.attributes?.holders ?? [],
-          chart: chartH?.data?.attributes?.token_holders_list ?? [],
-        };
-      })
-    ),
-    cgGet<RawDerivativeUnderlying[]>(env, `/derivatives/underlyings`),
-  ]);
+            `/onchain/networks/solana/tokens/${p.mint_address}/pools?page=1`
+          );
+          return { pool: p, pools: res?.data ?? [] };
+        })
+      ),
+      cgGet<{ data?: { attributes?: { traders?: RawTopTrader[] } } }>(
+        env,
+        `/onchain/networks/solana/tokens/${primary.mint_address}/top_traders?traders=10`
+      ),
+      Promise.all(
+        ordered.map(async (p) => {
+          const [topH, chartH] = await Promise.all([
+            cgGet<{ data?: { attributes?: { holders?: RawTopHolder[] } } }>(
+              env,
+              `/onchain/networks/solana/tokens/${p.mint_address}/top_holders?holders=10`
+            ),
+            cgGet<{ data?: { attributes?: { token_holders_list?: Array<[string, number]> } } }>(
+              env,
+              `/onchain/networks/solana/tokens/${p.mint_address}/holders_chart?days=30`
+            ),
+          ]);
+          return {
+            pool: p,
+            holders: topH?.data?.attributes?.holders ?? [],
+            chart: chartH?.data?.attributes?.token_holders_list ?? [],
+          };
+        })
+      ),
+      cgGet<RawDerivativeUnderlying[]>(env, `/derivatives/underlyings`),
+    ]);
 
   // 1. Assemble CEX vs. DEX Venues & ±2% Depth
   const allVenues: TickerVenueRow[] = [];
@@ -223,8 +227,7 @@ export async function fetchTickerIntelligence(
       : [...cexVenues].sort((a, b) => (b.depthUp2PctUsd ?? 0) - (a.depthUp2PctUsd ?? 0))[0]) ??
     null;
 
-  const bestDex =
-    dexVenues.find((v) => v.issuer === primary.issuer) ?? dexVenues[0] ?? null;
+  const bestDex = dexVenues.find((v) => v.issuer === primary.issuer) ?? dexVenues[0] ?? null;
 
   const totalCexDepth2PctUsd = cexVenues.reduce(
     (acc, v) => acc + ((v.depthUp2PctUsd ?? 0) + (v.depthDown2PctUsd ?? 0)) / 2,
@@ -330,7 +333,8 @@ export async function fetchTickerIntelligence(
       .filter((pt) => Number.isFinite(pt.holders) && pt.holders > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
 
-    const latestHolders = history.length > 0 ? history[history.length - 1].holders : pool.holder_count;
+    const latestHolders =
+      history.length > 0 ? history[history.length - 1].holders : pool.holder_count;
     const firstHolders = history.length >= 2 ? history[0].holders : null;
     const holderChange30dPct =
       latestHolders && firstHolders && firstHolders > 0
@@ -355,9 +359,8 @@ export async function fetchTickerIntelligence(
 
   const rwaLookupSymbol = upper === 'GLD' ? 'XAU' : upper;
   const equityPerp =
-    mappedUnderlyings.find(
-      (u) => u.underlyingType === 'rwa' && u.symbol === rwaLookupSymbol
-    ) ?? null;
+    mappedUnderlyings.find((u) => u.underlyingType === 'rwa' && u.symbol === rwaLookupSymbol) ??
+    null;
 
   const cryptoOrder = ['BTC', 'ETH', 'SOL'];
   const cryptoStress = cryptoOrder

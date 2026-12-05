@@ -36,13 +36,11 @@ export function loadConfig(): ServerConfig {
   const tier = (process.env.COINGECKO_API_TIER === 'demo' ? 'demo' : 'pro') as 'pro' | 'demo';
   const apiKey =
     tier === 'pro'
-      ? process.env.COINGECKO_PRO_API_KEY ?? ''
-      : process.env.COINGECKO_DEMO_API_KEY ?? '';
+      ? (process.env.COINGECKO_PRO_API_KEY ?? '')
+      : (process.env.COINGECKO_DEMO_API_KEY ?? '');
 
   const dbPathRaw = process.env.DATABASE_PATH ?? './data/between-bells.sqlite';
-  const databasePath = path.isAbsolute(dbPathRaw)
-    ? dbPathRaw
-    : path.resolve(REPO_ROOT, dbPathRaw);
+  const databasePath = path.isAbsolute(dbPathRaw) ? dbPathRaw : path.resolve(REPO_ROOT, dbPathRaw);
 
   return {
     nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -53,14 +51,14 @@ export function loadConfig(): ServerConfig {
     coingeckoTier: tier,
     coingeckoApiKey: apiKey,
     coingeckoRestBase:
-      tier === 'pro'
-        ? 'https://pro-api.coingecko.com/api/v3'
-        : 'https://api.coingecko.com/api/v3',
+      tier === 'pro' ? 'https://pro-api.coingecko.com/api/v3' : 'https://api.coingecko.com/api/v3',
     coingeckoWsUrl: 'wss://stream.coingecko.com/v1',
     equityProvider: process.env.EQUITY_PROVIDER === 'alpaca' ? 'alpaca' : 'yahoo',
     alpacaApiKey: process.env.ALPACA_API_KEY ?? '',
     alpacaApiSecret: process.env.ALPACA_API_SECRET ?? '',
-    snapshotIntervalMs: Number(process.env.SNAPSHOT_INTERVAL_MS ?? (tier === 'demo' ? 120_000 : 60_000)),
+    snapshotIntervalMs: Number(
+      process.env.SNAPSHOT_INTERVAL_MS ?? (tier === 'demo' ? 120_000 : 60_000)
+    ),
     dailyCreditWarnThreshold: Number(process.env.DAILY_CREDIT_WARN_THRESHOLD ?? 25_000),
     enableWs: process.env.ENABLE_WS !== 'false' && tier === 'pro',
     enablePoller: process.env.ENABLE_POLLER !== 'false',

@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import type { StripRow } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
+import { useState } from 'react';
 import { formatUsd } from '../lib/format';
 
 interface ImpactExplorerProps {
@@ -9,7 +9,11 @@ interface ImpactExplorerProps {
   theme: 'light' | 'dark';
 }
 
-function estimateConstantProductBoundBps(tradeSizeUsd: number, reserveUsd: number, feeBps = 25): number {
+function estimateConstantProductBoundBps(
+  tradeSizeUsd: number,
+  reserveUsd: number,
+  feeBps = 25
+): number {
   if (!reserveUsd || reserveUsd <= 0) return 10_000;
   const halfReserve = 0.5 * reserveUsd;
   return (tradeSizeUsd / halfReserve) * 10_000 + feeBps;
@@ -68,7 +72,10 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
           onChange={(e) => setTradeSize(Number(e.target.value))}
           className="mt-2 w-full cursor-pointer accent-[var(--ink)]"
         />
-        <div className="mt-1 flex justify-between font-mono-tabular text-[10px]" style={{ color: 'var(--ink-faint)' }}>
+        <div
+          className="mt-1 flex justify-between font-mono-tabular text-[10px]"
+          style={{ color: 'var(--ink-faint)' }}
+        >
           <span>$1K</span>
           <span>$25K</span>
           <span>$100K</span>
@@ -112,11 +119,17 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
                     }}
                   />
                   <span className="text-xs font-semibold">{meta.shortLabel}</span>
-                  <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                  <span
+                    className="font-mono-tabular text-[11px]"
+                    style={{ color: 'var(--ink-muted)' }}
+                  >
                     {iss.tokenSymbol} · {iss.dexId}
                   </span>
                 </div>
-                <span className="font-mono-tabular text-[11px] shrink-0" style={{ color: 'var(--ink-muted)' }}>
+                <span
+                  className="font-mono-tabular text-[11px] shrink-0"
+                  style={{ color: 'var(--ink-muted)' }}
+                >
                   Pool TVL {formatUsd(iss.reserveUsd, true)}
                 </span>
               </div>
@@ -180,7 +193,10 @@ export function ImpactExplorer({ row, isSettled, theme }: ImpactExplorerProps) {
       </div>
 
       <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-        <strong>Method note:</strong> AMM Stress Bound models total pool TVL as full-range 50/50 constant-product depth + 25 bps fee — a conservative worst-case ceiling if active CLMM ticks exhaust. Observed Est. scales signed Kyle&apos;s λ from live ≥$1K swaps to reflect actual near-spot CLMM execution.
+        <strong>Method note:</strong> AMM Stress Bound models total pool TVL as full-range 50/50
+        constant-product depth + 25 bps fee — a conservative worst-case ceiling if active CLMM ticks
+        exhaust. Observed Est. scales signed Kyle&apos;s λ from live ≥$1K swaps to reflect actual
+        near-spot CLMM execution.
       </p>
     </div>
   );

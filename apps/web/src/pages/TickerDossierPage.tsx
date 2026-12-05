@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useState } from 'react';
 import type {
   DossierResponse,
   SwapPrint,
@@ -6,15 +5,16 @@ import type {
   TickerIntelligenceResponse,
 } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
+import { useEffect, useMemo, useState } from 'react';
 import type { OhlcvTickEvent, PoolStatsEvent, PriceTickEvent } from '../App';
-import { api } from '../lib/api';
-import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
-import { SnapBackChart } from '../components/SnapBackChart';
+import { EditorialCardDialog } from '../components/EditorialCardDialog';
 import { ImpactExplorer } from '../components/ImpactExplorer';
 import { PrintTape } from '../components/PrintTape';
-import { EditorialCardDialog } from '../components/EditorialCardDialog';
-import { TickerScorecard } from '../components/TickerScorecard';
+import { SnapBackChart } from '../components/SnapBackChart';
 import { TickerIntelModules } from '../components/TickerIntelModules';
+import { TickerScorecard } from '../components/TickerScorecard';
+import { api } from '../lib/api';
+import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
 
 interface TickerDossierPageProps {
   sessionId: string;
@@ -173,8 +173,9 @@ export function TickerDossierPage({
         .filter((p): p is number => p !== null && p > 0);
       const liveDisp =
         px.length >= 2
-          ? Math.round(((Math.max(...px) - Math.min(...px)) / prev.stripRow.refCloseUsd) * 10_000 * 100) /
-            100
+          ? Math.round(
+              ((Math.max(...px) - Math.min(...px)) / prev.stripRow.refCloseUsd) * 10_000 * 100
+            ) / 100
           : null;
       return {
         ...prev,
@@ -195,11 +196,18 @@ export function TickerDossierPage({
           type="button"
           onClick={onBack}
           className="font-mono-tabular cursor-pointer border px-3 py-1 text-xs mb-4"
-          style={{ borderColor: 'var(--rule-strong)', backgroundColor: 'transparent', color: 'var(--ink)' }}
+          style={{
+            borderColor: 'var(--rule-strong)',
+            backgroundColor: 'transparent',
+            color: 'var(--ink)',
+          }}
         >
           ← Back to The Tape
         </button>
-        <div className="border p-6 font-mono-tabular text-xs" style={{ borderColor: 'var(--negative)', color: 'var(--negative)' }}>
+        <div
+          className="border p-6 font-mono-tabular text-xs"
+          style={{ borderColor: 'var(--negative)', color: 'var(--negative)' }}
+        >
           Failed to load dossier: {error}
         </div>
       </main>
@@ -209,7 +217,10 @@ export function TickerDossierPage({
   if (!dossier) {
     return (
       <main className="mx-auto max-w-[1320px] px-4 py-10 sm:px-6">
-        <div className="border p-10 text-center font-mono-tabular text-xs" style={{ borderColor: 'var(--rule)', color: 'var(--ink-muted)' }}>
+        <div
+          className="border p-10 text-center font-mono-tabular text-xs"
+          style={{ borderColor: 'var(--rule)', color: 'var(--ink-muted)' }}
+        >
           Loading {ticker} dossier for {sessionId}...
         </div>
       </main>
@@ -334,8 +345,12 @@ export function TickerDossierPage({
         <div className="grid grid-cols-3 gap-3 sm:flex sm:flex-wrap sm:gap-6 font-mono-tabular">
           <div className="min-w-0">
             <div className="micro-label">Prior Close</div>
-            <div className="mt-0.5 text-base sm:text-xl font-semibold">{formatUsd(stripRow.refCloseUsd)}</div>
-            <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>{session.closeDate}</div>
+            <div className="mt-0.5 text-base sm:text-xl font-semibold">
+              {formatUsd(stripRow.refCloseUsd)}
+            </div>
+            <div className="text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+              {session.closeDate}
+            </div>
           </div>
 
           <div className="min-w-0">
@@ -389,9 +404,7 @@ export function TickerDossierPage({
         >
           <div>
             <span className="micro-label">Empirical Verdict &amp; TLP Decomposition</span>
-            <h3 className="font-serif-editorial mt-1 text-lg font-semibold">
-              {vm.label}
-            </h3>
+            <h3 className="font-serif-editorial mt-1 text-lg font-semibold">{vm.label}</h3>
             <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
               {vm.description}
             </p>
@@ -407,7 +420,10 @@ export function TickerDossierPage({
                     Realized TLP Overshoot: <strong>{overshootInt}%</strong>
                   </span>
                 </div>
-                <div className="flex h-3 w-full overflow-hidden" style={{ backgroundColor: 'var(--surface-subtle)' }}>
+                <div
+                  className="flex h-3 w-full overflow-hidden"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                >
                   <div style={{ width: `${discoveryPct}%`, backgroundColor: 'var(--positive)' }} />
                   <div style={{ width: `${overshootPct}%`, backgroundColor: 'var(--negative)' }} />
                 </div>
@@ -424,7 +440,9 @@ export function TickerDossierPage({
                   Realized TLP (Overshoot)
                 </div>
                 <div className="mt-0.5 text-base font-semibold">
-                  {session.status === 'settled' ? formatBps(stripRow.realizedTlpBps, false) : 'Pending Open'}
+                  {session.status === 'settled'
+                    ? formatBps(stripRow.realizedTlpBps, false)
+                    : 'Pending Open'}
                 </div>
               </div>
 
@@ -455,14 +473,18 @@ export function TickerDossierPage({
                   ±1σ Corridor Breach
                 </div>
                 <div className="mt-0.5 text-base font-semibold">
-                  {stripRow.modelBandBreachPct !== null ? `${stripRow.modelBandBreachPct}% of bars` : '—'}
+                  {stripRow.modelBandBreachPct !== null
+                    ? `${stripRow.modelBandBreachPct}% of bars`
+                    : '—'}
                 </div>
               </div>
             </div>
 
             {/* Venue & Holder Concentration Anatomy */}
             <div className="mt-4">
-              <div className="micro-label mb-2">Solana Issuer Venues &amp; Holder Concentration</div>
+              <div className="micro-label mb-2">
+                Solana Issuer Venues &amp; Holder Concentration
+              </div>
               <div className="space-y-2">
                 {stripRow.issuers.map((iss) => {
                   const meta = getIssuerMeta(iss.issuer);
@@ -479,9 +501,17 @@ export function TickerDossierPage({
                           ({meta.shortLabel} · {iss.dexId}/{iss.quoteSymbol})
                         </span>
                       </div>
-                      <div className="flex items-center gap-3" style={{ color: 'var(--ink-muted)' }}>
+                      <div
+                        className="flex items-center gap-3"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
                         {iss.top10HolderPct !== null && (
-                          <span>Top-10: <strong style={{ color: 'var(--ink)' }}>{iss.top10HolderPct.toFixed(1)}%</strong></span>
+                          <span>
+                            Top-10:{' '}
+                            <strong style={{ color: 'var(--ink)' }}>
+                              {iss.top10HolderPct.toFixed(1)}%
+                            </strong>
+                          </span>
                         )}
                         {iss.holderCount !== null && (
                           <span>{iss.holderCount.toLocaleString()} holders</span>
@@ -503,7 +533,10 @@ export function TickerDossierPage({
             </div>
           </div>
 
-          <p className="mt-4 text-[11px] leading-relaxed italic font-serif-editorial" style={{ color: 'var(--ink-muted)' }}>
+          <p
+            className="mt-4 text-[11px] leading-relaxed italic font-serif-editorial"
+            style={{ color: 'var(--ink-muted)' }}
+          >
             {dossier.methodologyNote}
           </p>
         </div>

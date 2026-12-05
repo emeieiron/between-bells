@@ -1,2 +1,2 @@
-export * from './tlp.js';
 export * from './notebook.js';
+export * from './tlp.js';

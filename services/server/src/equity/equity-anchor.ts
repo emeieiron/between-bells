@@ -1,5 +1,5 @@
-import { getNyParts } from '@between-bells/shared';
 import { computeAnnualizedVolatility } from '@between-bells/analytics';
+import { getNyParts } from '@between-bells/shared';
 import type { ServerConfig } from '../config.js';
 
 export interface DailyEquityBar {
@@ -137,7 +137,10 @@ export class AlpacaEquityProvider implements EquityDataProvider {
 
 export class EquityAnchorService {
   private readonly providers: EquityDataProvider[];
-  private readonly cache = new Map<string, { fetchedAt: number; bars: DailyEquityBar[]; provider: string }>();
+  private readonly cache = new Map<
+    string,
+    { fetchedAt: number; bars: DailyEquityBar[]; provider: string }
+  >();
 
   constructor(config: ServerConfig) {
     const yahoo = new YahooFinanceProvider();
@@ -187,8 +190,7 @@ export class EquityAnchorService {
   ): Promise<EquityAnchorResult | null> {
     const { bars, provider } = await this.fetchDailyBars(ticker, forceRefresh);
     const closeBar =
-      bars.find((b) => b.date === closeDate) ??
-      [...bars].reverse().find((b) => b.date < closeDate);
+      bars.find((b) => b.date === closeDate) ?? [...bars].reverse().find((b) => b.date < closeDate);
     if (!closeBar) return null;
 
     const openBar = bars.find((b) => b.date === openDate) ?? null;

@@ -22,10 +22,7 @@ export function filterMeaningfulCandles(
 ): OhlcvCandle[] {
   const traded = candles.filter(
     (c) =>
-      Number.isFinite(c.close) &&
-      c.close > 0 &&
-      Number.isFinite(c.volumeUsd) &&
-      c.volumeUsd > 0
+      Number.isFinite(c.close) && c.close > 0 && Number.isFinite(c.volumeUsd) && c.volumeUsd > 0
   );
   if (traded.length === 0) return [];
   const meaningful = traded.filter((c) => c.volumeUsd >= minVolumeUsd);
@@ -100,10 +97,7 @@ export function computeAnnualizedVolatility(dailyCloses: number[]): number {
  * 4. Expanding ±1-sigma Expected Closure Variance Corridor (bps)
  * Scales with annualized realized volatility and elapsed closure duration sqrt(tau(t)).
  */
-export function getClosureTradingDayEquiv(
-  sessionType: SessionType,
-  durationHours: number
-): number {
+export function getClosureTradingDayEquiv(sessionType: SessionType, durationHours: number): number {
   if (sessionType === 'overnight') return OVERNIGHT_TRADING_DAY_EQUIV;
   if (sessionType === 'holiday') return 1.0;
   if (sessionType === 'holiday_weekend') {
@@ -203,8 +197,7 @@ export function decomposeOpeningSettlement(params: {
   }
 
   const sameSign =
-    (offHoursMoveBps > 0 && officialGapBps > 0) ||
-    (offHoursMoveBps < 0 && officialGapBps < 0);
+    (offHoursMoveBps > 0 && officialGapBps > 0) || (offHoursMoveBps < 0 && officialGapBps < 0);
 
   if (!sameSign) {
     // Entire off-hours move was wrong-way overshoot that reversed at open
@@ -570,7 +563,9 @@ export function isPrimaryIssuerDepeg(row: StripRow): boolean {
   if (!row.isDualIssuer || row.officialOpenUsd === null || row.officialOpenUsd <= 0) return false;
   const primaryPx = row.issuers[0]?.preOpenPriceUsd;
   if (primaryPx === null || primaryPx === undefined || primaryPx <= 0) return false;
-  const primaryGapBps = Math.abs(((primaryPx - row.officialOpenUsd) / row.officialOpenUsd) * 10_000);
+  const primaryGapBps = Math.abs(
+    ((primaryPx - row.officialOpenUsd) / row.officialOpenUsd) * 10_000
+  );
   if (primaryGapBps < 200) return false;
 
   for (let i = 1; i < row.issuers.length; i++) {

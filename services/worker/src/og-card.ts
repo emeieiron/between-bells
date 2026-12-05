@@ -43,7 +43,7 @@ const FONT_5X7: Record<string, number[]> = {
   '.': [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
   ',': [0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08],
   ':': [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00],
-  '$': [0x04, 0x0f, 0x14, 0x0e, 0x05, 0x1e, 0x04],
+  $: [0x04, 0x0f, 0x14, 0x0e, 0x05, 0x1e, 0x04],
   '%': [0x19, 0x19, 0x02, 0x04, 0x08, 0x13, 0x13],
   '/': [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
   '(': [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
@@ -76,7 +76,11 @@ const PAL = {
 
 class PixelCanvas {
   public readonly pixels: Uint8Array;
-  constructor(public readonly width: number, public readonly height: number, fill: Rgb) {
+  constructor(
+    public readonly width: number,
+    public readonly height: number,
+    fill: Rgb
+  ) {
     this.pixels = new Uint8Array(width * height * 3);
     for (let i = 0; i < this.pixels.length; i += 3) {
       this.pixels[i] = fill[0];
@@ -243,11 +247,48 @@ class PixelCanvas {
       pts.map(([px, py]) => [x + px * s, y + py * s]);
 
     this.fillRoundedRect(x, y, size, size, size * 0.22, PAL.markBg);
-    this.fillPolygon(mapPts([[63, 16], [81, 35.5], [50.5, 49]]), PAL.markRed);
-    this.fillPolygon(mapPts([[63, 16], [55, 47], [50.5, 49]]), PAL.markCrease);
-    this.fillPolygon(mapPts([[19, 65], [49, 52.5], [35, 81.5]]), PAL.markRed);
-    this.fillPolygon(mapPts([[39, 16], [63, 16], [49, 52.5], [19, 65]]), PAL.markIvory);
-    this.fillPolygon(mapPts([[51.5, 48.5], [81, 35.5], [62.5, 80], [42.5, 84]]), PAL.markIvory);
+    this.fillPolygon(
+      mapPts([
+        [63, 16],
+        [81, 35.5],
+        [50.5, 49],
+      ]),
+      PAL.markRed
+    );
+    this.fillPolygon(
+      mapPts([
+        [63, 16],
+        [55, 47],
+        [50.5, 49],
+      ]),
+      PAL.markCrease
+    );
+    this.fillPolygon(
+      mapPts([
+        [19, 65],
+        [49, 52.5],
+        [35, 81.5],
+      ]),
+      PAL.markRed
+    );
+    this.fillPolygon(
+      mapPts([
+        [39, 16],
+        [63, 16],
+        [49, 52.5],
+        [19, 65],
+      ]),
+      PAL.markIvory
+    );
+    this.fillPolygon(
+      mapPts([
+        [51.5, 48.5],
+        [81, 35.5],
+        [62.5, 80],
+        [42.5, 84],
+      ]),
+      PAL.markIvory
+    );
   }
 
   public measureTextWidth(text: string, scale: number, maxChars = 90): number {
@@ -418,7 +459,10 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
     const pH = cH - padT - padB;
 
     const minTs = Math.min(series[0].ts, session.closeTs);
-    const maxTs = Math.max(series[series.length - 1].ts, session.status === 'settled' ? session.openTs + 1800 : series[series.length - 1].ts);
+    const maxTs = Math.max(
+      series[series.length - 1].ts,
+      session.status === 'settled' ? session.openTs + 1800 : series[series.length - 1].ts
+    );
     const spanTs = Math.max(1, maxTs - minTs);
 
     let minY = -40;
@@ -505,7 +549,10 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
     },
     {
       label: 'PEAK ISSUER SPLIT',
-      val: stripRow.peakDispersionBps !== null ? fmtBpsShort(stripRow.peakDispersionBps, false) : 'SINGLE',
+      val:
+        stripRow.peakDispersionBps !== null
+          ? fmtBpsShort(stripRow.peakDispersionBps, false)
+          : 'SINGLE',
     },
     {
       label: 'OFF-HOURS VOL',
@@ -513,7 +560,9 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
     },
     {
       label: primaryJup ? 'JUPITER $10K RT' : '1% DEPTH FLOOR',
-      val: primaryJup ? `${primaryJup.roundTrip10kBps.toFixed(0)} BPS` : fmtUsdShort(stripRow.costToMove1PctUsd),
+      val: primaryJup
+        ? `${primaryJup.roundTrip10kBps.toFixed(0)} BPS`
+        : fmtUsdShort(stripRow.costToMove1PctUsd),
     },
   ];
   kpis.forEach((k, idx) => {
@@ -552,9 +601,17 @@ export async function renderSessionOgPng(
 
   cv.fillRect(48, 108, W - 96, 2, PAL.strong);
 
-  const headline = session.editorialHeadline ?? `${session.label} (${session.closeDate} > ${session.openDate})`;
+  const headline =
+    session.editorialHeadline ?? `${session.label} (${session.closeDate} > ${session.openDate})`;
   cv.drawText(headline, 48, 124, 2, PAL.ink, 62);
-  cv.drawText(`${session.durationHours}H ${session.sessionType.replace(/_/g, ' ')} | ${session.closeDate} > ${session.openDate}`, 48, 150, 2, PAL.muted, 60);
+  cv.drawText(
+    `${session.durationHours}H ${session.sessionType.replace(/_/g, ' ')} | ${session.closeDate} > ${session.openDate}`,
+    48,
+    150,
+    2,
+    PAL.muted,
+    60
+  );
 
   // Top 6 tickers horizontal drift bar table
   const panelY = 184;
@@ -577,7 +634,8 @@ export async function renderSessionOgPng(
   topRows.forEach((r, idx) => {
     const ry = panelY + 24 + idx * 40;
     const val = session.status === 'settled' ? (r.realizedTlpBps ?? 0) : (r.primaryDriftBps ?? 0);
-    const barCol = val >= 0 ? (session.status === 'settled' ? PAL.xstocks : PAL.positive) : PAL.negative;
+    const barCol =
+      val >= 0 ? (session.status === 'settled' ? PAL.xstocks : PAL.positive) : PAL.negative;
     const pxLen = Math.min(halfBar, Math.round((Math.abs(val) / 350) * halfBar));
     cv.drawText(r.ticker, 68, ry + 4, 2, PAL.ink, 8);
     cv.drawText(`$${r.refCloseUsd.toFixed(0)}`, 160, ry + 6, 2, PAL.muted, 10);

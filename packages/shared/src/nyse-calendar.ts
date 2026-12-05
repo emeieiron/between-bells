@@ -41,7 +41,12 @@ function lastWeekdayOfMonth(year: number, month: number, weekday: number): strin
 }
 
 /** NYSE Rule 7.2 observed holiday adjustment (Sat -> Fri, Sun -> Mon; Jan 1 Sat not observed Fri Dec 31). */
-function observedFixedHoliday(year: number, month: number, day: number, skipPrevYearFriday = false): string | null {
+function observedFixedHoliday(
+  year: number,
+  month: number,
+  day: number,
+  skipPrevYearFriday = false
+): string | null {
   const dt = new Date(Date.UTC(year, month - 1, day, 12));
   const dow = dt.getUTCDay();
   if (dow === 6) {
@@ -183,12 +188,7 @@ export function getNyParts(unixSec: number): NyParts {
  * Converts a wall-clock date + time in America/New_York into exact Unix seconds.
  * DST-safe via iterative Intl verification (handles EST UTC-5 and EDT UTC-4 without hardcoding).
  */
-export function nyDateTimeToUnix(
-  dateStr: string,
-  hour: number,
-  minute = 0,
-  second = 0
-): number {
+export function nyDateTimeToUnix(dateStr: string, hour: number, minute = 0, second = 0): number {
   const [y, m, d] = dateStr.split('-').map(Number);
   // Start with UTC guess shifted by +5h (EST)
   let guess = Math.floor(Date.UTC(y, m - 1, d, hour + 5, minute, second) / 1000);
@@ -243,7 +243,20 @@ export function getNextTradingDay(dateStr: string): string {
   return cursor;
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 export function formatShortDate(dateStr: string): string {
   const [, m, d] = dateStr.split('-').map(Number);

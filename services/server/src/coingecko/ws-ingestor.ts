@@ -1,6 +1,6 @@
-import WebSocket from 'ws';
-import type { SseEvent, SwapPrint } from '@between-bells/shared';
 import { computeDriftBps, matchG1TrackedPool } from '@between-bells/analytics';
+import type { SseEvent, SwapPrint } from '@between-bells/shared';
+import WebSocket from 'ws';
 import type { ServerConfig } from '../config.js';
 import type { BetweenBellsDb, DbPool } from '../db/database.js';
 
@@ -63,7 +63,9 @@ export class CoinGeckoWsIngestor {
     }
 
     if (!this.config.enableWs) {
-      console.warn('[ws] WebSocket ingestor disabled by configuration (ENABLE_WS=false or demo tier)');
+      console.warn(
+        '[ws] WebSocket ingestor disabled by configuration (ENABLE_WS=false or demo tier)'
+      );
       return;
     }
     if (!this.config.coingeckoApiKey) {
@@ -254,10 +256,15 @@ export class CoinGeckoWsIngestor {
         : Math.floor(Date.now() / 1000);
       const side: 'buy' | 'sell' = msg.ty === 's' || msg.ty === 'sell' ? 'sell' : 'buy';
       const refClose = this.callbacks.getRefCloseUsd(pool.ticker);
-      const driftBps = refClose ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100 : null;
+      const driftBps = refClose
+        ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100
+        : null;
 
       const print: SwapPrint = {
-        txHash: typeof msg.tx === 'string' ? msg.tx : `ws-${ts}-${Math.random().toString(36).slice(2, 8)}`,
+        txHash:
+          typeof msg.tx === 'string'
+            ? msg.tx
+            : `ws-${ts}-${Math.random().toString(36).slice(2, 8)}`,
         poolAddress: pool.pool_address,
         ticker: pool.ticker,
         issuer: pool.issuer,
@@ -330,7 +337,9 @@ export class CoinGeckoWsIngestor {
       });
 
       const refClose = this.callbacks.getRefCloseUsd(pool.ticker);
-      const driftBps = refClose ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100 : null;
+      const driftBps = refClose
+        ? Math.round(computeDriftBps(priceUsd, refClose) * 100) / 100
+        : null;
       this.callbacks.onEvent({
         type: 'price_tick',
         poolAddress: pool.pool_address,

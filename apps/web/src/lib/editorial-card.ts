@@ -235,7 +235,10 @@ export function renderEditorialCardCanvas(
 
   if (series.length > 1) {
     const minTs = Math.min(series[0].ts, session.closeTs);
-    const maxTs = Math.max(series[series.length - 1].ts, session.status === 'settled' ? session.openTs + 1800 : series[series.length - 1].ts);
+    const maxTs = Math.max(
+      series[series.length - 1].ts,
+      session.status === 'settled' ? session.openTs + 1800 : series[series.length - 1].ts
+    );
     const spanTs = Math.max(1, maxTs - minTs);
 
     let minY = -40;
@@ -441,7 +444,10 @@ export function renderEditorialCardCanvas(
     },
     {
       label: 'PEAK ISSUER SPLIT',
-      value: stripRow.peakDispersionBps !== null ? formatBps(stripRow.peakDispersionBps, false) : 'Single',
+      value:
+        stripRow.peakDispersionBps !== null
+          ? formatBps(stripRow.peakDispersionBps, false)
+          : 'Single',
       sub: stripRow.isDualIssuer ? 'xStocks vs. Backpack' : 'Solana DEX',
     },
     {

@@ -5,9 +5,9 @@ import {
   getPreviousTradingDay,
   type PoolsConfigFile,
 } from '@between-bells/shared';
+import { CoinGeckoRestClient } from '../src/coingecko/rest-client.js';
 import { loadConfig } from '../src/config.js';
 import { BetweenBellsDb } from '../src/db/database.js';
-import { CoinGeckoRestClient } from '../src/coingecko/rest-client.js';
 import { EquityAnchorService } from '../src/equity/equity-anchor.js';
 import { GapBackfiller } from '../src/workers/backfiller.js';
 import { MetricsEngine } from '../src/workers/metrics-engine.js';
@@ -68,7 +68,9 @@ async function run(): Promise<void> {
 
   console.log(`[backfill] Target sessions (${windows.length}):`);
   for (const w of windows) {
-    console.log(`  - ${w.sessionId} (${w.label}) | ${w.durationHours}h | ${w.closeDate} -> ${w.openDate}`);
+    console.log(
+      `  - ${w.sessionId} (${w.label}) | ${w.durationHours}h | ${w.closeDate} -> ${w.openDate}`
+    );
   }
 
   // 1. Fetch live pool snapshot right now so every pool has current reserve_usd & price_usd
@@ -83,7 +85,10 @@ async function run(): Promise<void> {
     try {
       await equity.fetchDailyBars(inst.ticker, true);
     } catch (err) {
-      console.warn(`[backfill] Failed Yahoo fetch for ${inst.ticker}:`, err instanceof Error ? err.message : err);
+      console.warn(
+        `[backfill] Failed Yahoo fetch for ${inst.ticker}:`,
+        err instanceof Error ? err.message : err
+      );
       continue;
     }
     for (const w of windows) {
@@ -115,24 +120,36 @@ async function run(): Promise<void> {
     try {
       const n = await backfiller.backfillPoolOhlcv(pool, earliestTs, latestTs, 5);
       totalCandles += n;
-      console.log(`  ${pool.ticker.padEnd(5)} ${pool.issuer.padEnd(9)} (${pool.token_symbol.padEnd(6)}): ${n} 5m candles`);
+      console.log(
+        `  ${pool.ticker.padEnd(5)} ${pool.issuer.padEnd(9)} (${pool.token_symbol.padEnd(6)}): ${n} 5m candles`
+      );
     } catch (err) {
-      console.warn(`  [warn] OHLCV failed for ${pool.token_symbol}:`, err instanceof Error ? err.message : err);
+      console.warn(
+        `  [warn] OHLCV failed for ${pool.token_symbol}:`,
+        err instanceof Error ? err.message : err
+      );
     }
   }
   console.log(`[backfill] Total 5m candles stored: ${totalCandles.toLocaleString()}`);
 
   // 4. Backfill recent trades (up to 300/pool) so Print Tape & empirical trade impact are populated immediately
-  console.log(`\n[backfill] Step 4: Backfilling recent swap prints across ${pools.length} pools...`);
+  console.log(
+    `\n[backfill] Step 4: Backfilling recent swap prints across ${pools.length} pools...`
+  );
   const activeSessionId = clock.activeClosure?.sessionId ?? windows[windows.length - 1].sessionId;
-  const activeRefs = new Map(db.getReferencePrices(activeSessionId).map((r) => [r.ticker, r.close_usd]));
+  const activeRefs = new Map(
+    db.getReferencePrices(activeSessionId).map((r) => [r.ticker, r.close_usd])
+  );
   let totalPrints = 0;
   for (const pool of pools) {
     try {
       const n = await backfiller.backfillPoolTrades(pool, activeRefs.get(pool.ticker) ?? null);
       totalPrints += n;
     } catch (err) {
-      console.warn(`  [warn] Trades failed for ${pool.token_symbol}:`, err instanceof Error ? err.message : err);
+      console.warn(
+        `  [warn] Trades failed for ${pool.token_symbol}:`,
+        err instanceof Error ? err.message : err
+      );
     }
   }
   console.log(`[backfill] Total swap prints stored: ${totalPrints.toLocaleString()}`);

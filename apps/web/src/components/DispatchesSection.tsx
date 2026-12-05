@@ -23,19 +23,20 @@ export function DispatchesSection({
 
   return (
     <section aria-labelledby="dispatches-heading" className="mt-12">
-      <div
-        className="border-t-2 pt-5"
-        style={{ borderColor: 'var(--rule-strong)' }}
-      >
+      <div className="border-t-2 pt-5" style={{ borderColor: 'var(--rule-strong)' }}>
         <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <span className="micro-label">Empirical Archive & Term Structure</span>
-            <h2 id="dispatches-heading" className="font-serif-editorial mt-1 text-2xl font-semibold tracking-tight">
+            <h2
+              id="dispatches-heading"
+              className="font-serif-editorial mt-1 text-2xl font-semibold tracking-tight"
+            >
               Settled Editions & Closure Term Structure
             </h2>
           </div>
           <p className="text-xs max-w-md" style={{ color: 'var(--ink-muted)' }}>
-            Every NYSE/Nasdaq closure is archived from CoinGecko 5-minute OHLCV and live DEX prints, then settled against official opening auctions.
+            Every NYSE/Nasdaq closure is archived from CoinGecko 5-minute OHLCV and live DEX prints,
+            then settled against official opening auctions.
           </p>
         </div>
 
@@ -67,7 +68,10 @@ export function DispatchesSection({
                       <span className="micro-label">
                         EDITION 0{idx + 1} · {s.durationHours}H {s.sessionType.replace('_', ' ')}
                       </span>
-                      <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+                      <span
+                        className="font-mono-tabular text-[11px]"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
                         {s.closeDate} → {s.openDate}
                       </span>
                     </div>
@@ -77,28 +81,46 @@ export function DispatchesSection({
                     </h3>
 
                     {s.editorialSummary && (
-                      <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+                      <p
+                        className="mt-2 text-xs leading-relaxed"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
                         {s.editorialSummary}
                       </p>
                     )}
 
                     {/* Mini Verdict Distribution Bar */}
                     <div className="mt-4">
-                      <div className="flex h-2 w-full overflow-hidden" style={{ backgroundColor: 'var(--surface-subtle)' }}>
+                      <div
+                        className="flex h-2 w-full overflow-hidden"
+                        style={{ backgroundColor: 'var(--surface-subtle)' }}
+                      >
                         <div
-                          style={{ width: `${(disc / total) * 100}%`, backgroundColor: 'var(--positive)' }}
+                          style={{
+                            width: `${(disc / total) * 100}%`,
+                            backgroundColor: 'var(--positive)',
+                          }}
                           title={`Price Discovery: ${disc}`}
                         />
                         <div
-                          style={{ width: `${(ovs / total) * 100}%`, backgroundColor: 'var(--negative)' }}
+                          style={{
+                            width: `${(ovs / total) * 100}%`,
+                            backgroundColor: 'var(--negative)',
+                          }}
                           title={`Overshoot / Mirage: ${ovs}`}
                         />
                         <div
-                          style={{ width: `${(stale / total) * 100}%`, backgroundColor: 'var(--ink-faint)' }}
+                          style={{
+                            width: `${(stale / total) * 100}%`,
+                            backgroundColor: 'var(--ink-faint)',
+                          }}
                           title={`Stale / Quiet: ${stale}`}
                         />
                       </div>
-                      <div className="mt-1.5 flex justify-between font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                      <div
+                        className="mt-1.5 flex justify-between font-mono-tabular text-[10px]"
+                        style={{ color: 'var(--ink-muted)' }}
+                      >
                         <span>{disc} Discovery</span>
                         <span>{ovs} Overshoot</span>
                         <span>{stale} Stale/Quiet</span>
@@ -113,7 +135,9 @@ export function DispatchesSection({
                     <div className="flex gap-4 font-mono-tabular text-[11px]">
                       <span>
                         <span style={{ color: 'var(--ink-muted)' }}>Med TLP </span>
-                        <strong>{formatBps(s.medianRealizedTlpBps ?? s.meanRealizedTlpBps, false)}</strong>
+                        <strong>
+                          {formatBps(s.medianRealizedTlpBps ?? s.meanRealizedTlpBps, false)}
+                        </strong>
                       </span>
                       <span>
                         <span style={{ color: 'var(--ink-muted)' }}>Peak Split </span>
@@ -154,7 +178,9 @@ export function DispatchesSection({
                 TLP Term Structure by Closure Length
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-                Theory predicts off-hours dislocation scales with closure horizon (√τ). Empirical medians across settled Solana sessions (early archive; converges as more closures settle):
+                Theory predicts off-hours dislocation scales with closure horizon (√τ). Empirical
+                medians across settled Solana sessions (early archive; converges as more closures
+                settle):
               </p>
 
               <div className="mt-4 space-y-3">
@@ -165,9 +191,7 @@ export function DispatchesSection({
                     ...termStructure.map((x) => x.medianRealizedTlpBps ?? x.meanRealizedTlpBps ?? 0)
                   );
                   const barPct =
-                    primaryTlp !== null
-                      ? Math.min(100, (primaryTlp / maxTlp) * 100)
-                      : 0;
+                    primaryTlp !== null ? Math.min(100, (primaryTlp / maxTlp) * 100) : 0;
                   return (
                     <div
                       key={b.sessionType}
@@ -176,7 +200,10 @@ export function DispatchesSection({
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-xs font-semibold">{b.label}</span>
-                        <span className="font-mono-tabular text-[10px]" style={{ color: 'var(--ink-muted)' }}>
+                        <span
+                          className="font-mono-tabular text-[10px]"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
                           n={b.sessionCount} · avg {b.avgDurationHours}h
                         </span>
                       </div>
@@ -188,7 +215,12 @@ export function DispatchesSection({
                       </div>
                       <div className="mt-2 grid grid-cols-3 gap-2 font-mono-tabular text-[11px]">
                         <div>
-                          <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Median TLP</div>
+                          <div
+                            className="text-[9.5px] uppercase"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            Median TLP
+                          </div>
                           <strong>{formatBps(primaryTlp, false)}</strong>
                           {b.meanRealizedTlpBps !== null && (
                             <div className="text-[9.5px]" style={{ color: 'var(--ink-faint)' }}>
@@ -197,11 +229,21 @@ export function DispatchesSection({
                           )}
                         </div>
                         <div>
-                          <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Peak Split</div>
+                          <div
+                            className="text-[9.5px] uppercase"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            Peak Split
+                          </div>
                           <strong>{formatBps(b.meanPeakDispersionBps, false)}</strong>
                         </div>
                         <div>
-                          <div className="text-[9.5px] uppercase" style={{ color: 'var(--ink-muted)' }}>Volume</div>
+                          <div
+                            className="text-[9.5px] uppercase"
+                            style={{ color: 'var(--ink-muted)' }}
+                          >
+                            Volume
+                          </div>
                           <strong>{formatUsd(b.totalVolumeUsd, true)}</strong>
                         </div>
                       </div>
@@ -211,8 +253,12 @@ export function DispatchesSection({
               </div>
             </div>
 
-            <p className="mt-4 border-t pt-3 text-[11px] italic font-serif-editorial" style={{ borderColor: 'var(--rule)', color: 'var(--ink-muted)' }}>
-              Adapted from Borjigin & He (2025) for two-sided spot tokenized equities; updates automatically after every Wall Street opening auction.
+            <p
+              className="mt-4 border-t pt-3 text-[11px] italic font-serif-editorial"
+              style={{ borderColor: 'var(--rule)', color: 'var(--ink-muted)' }}
+            >
+              Adapted from Borjigin & He (2025) for two-sided spot tokenized equities; updates
+              automatically after every Wall Street opening auction.
             </p>
           </aside>
         </div>

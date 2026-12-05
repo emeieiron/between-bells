@@ -1,19 +1,4 @@
 import {
-  getGlobalSessionWindows,
-  getIssuerMeta,
-  getMarketRegimeAt,
-  type AlignedSeriesPoint,
-  type DossierResponse,
-  type InstrumentCategory,
-  type IssuerQuoteSummary,
-  type SessionStatus,
-  type SessionSummary,
-  type SessionType,
-  type StripRow,
-  type TermStructureBucket,
-  type VerdictType,
-} from '@between-bells/shared';
-import {
   computeConvergenceMinutes,
   computeCostToMove1PctUsd,
   computeDarkWindowPeak,
@@ -30,17 +15,29 @@ import {
   median,
   round,
 } from '@between-bells/analytics';
-import type { BetweenBellsDb, DbPool, DbSession } from '../db/database.js';
+import {
+  type AlignedSeriesPoint,
+  type DossierResponse,
+  getGlobalSessionWindows,
+  getIssuerMeta,
+  getMarketRegimeAt,
+  type InstrumentCategory,
+  type IssuerQuoteSummary,
+  type SessionStatus,
+  type SessionSummary,
+  type SessionType,
+  type StripRow,
+  type TermStructureBucket,
+  type VerdictType,
+} from '@between-bells/shared';
 import type { LiveQuote } from '../coingecko/ws-ingestor.js';
+import type { BetweenBellsDb, DbPool, DbSession } from '../db/database.js';
 
 export class MetricsEngine {
   private readonly db: BetweenBellsDb;
   private readonly getLiveQuote?: (poolAddress: string) => LiveQuote | undefined;
 
-  constructor(
-    db: BetweenBellsDb,
-    getLiveQuote?: (poolAddress: string) => LiveQuote | undefined
-  ) {
+  constructor(db: BetweenBellsDb, getLiveQuote?: (poolAddress: string) => LiveQuote | undefined) {
     this.db = db;
     this.getLiveQuote = getLiveQuote;
   }
@@ -50,9 +47,7 @@ export class MetricsEngine {
     if (!session) return [];
 
     const instruments = this.db.getInstruments();
-    const refs = new Map(
-      this.db.getReferencePrices(sessionId).map((r) => [r.ticker, r])
-    );
+    const refs = new Map(this.db.getReferencePrices(sessionId).map((r) => [r.ticker, r]));
 
     const rows: StripRow[] = [];
     const nowTs = Math.floor(Date.now() / 1000);
@@ -111,7 +106,8 @@ export class MetricsEngine {
         );
         const preOpenPrice = computePreOpenPrice(meaningfulOffHours, session.open_ts, 1800);
 
-        const liveQuote = !isSettled && this.getLiveQuote ? this.getLiveQuote(pool.pool_address) : undefined;
+        const liveQuote =
+          !isSettled && this.getLiveQuote ? this.getLiveQuote(pool.pool_address) : undefined;
         const latestSnap = this.db.getLatestSnapshot(pool.pool_address);
         const latestCandle = meaningfulOffHours[meaningfulOffHours.length - 1];
 
@@ -135,10 +131,7 @@ export class MetricsEngine {
         );
         const weekdayMedianReserveUsd = median(weekdayReserves);
         const currentReserveUsd =
-          liveQuote?.reserveUsd ??
-          offHoursMedianReserveUsd ??
-          latestSnap?.reserve_usd ??
-          null;
+          liveQuote?.reserveUsd ?? offHoursMedianReserveUsd ?? latestSnap?.reserve_usd ?? null;
 
         const fragilityRatio = computeFragilityRatio(
           weekdayMedianReserveUsd,
@@ -164,7 +157,9 @@ export class MetricsEngine {
           quoteSymbol: pool.quote_symbol,
           latestPriceUsd: latestPriceUsd !== null ? round(latestPriceUsd, 4) : null,
           latestDriftBps:
-            latestPriceUsd !== null ? round(computeDriftBps(latestPriceUsd, ref.close_usd), 2) : null,
+            latestPriceUsd !== null
+              ? round(computeDriftBps(latestPriceUsd, ref.close_usd), 2)
+              : null,
           darkPeakPriceUsd: darkPeak ? round(darkPeak.priceUsd, 4) : null,
           darkPeakDriftBps: darkPeak ? darkPeak.driftBps : null,
           preOpenPriceUsd: preOpenPrice !== null ? round(preOpenPrice, 4) : null,
@@ -401,9 +396,7 @@ export class MetricsEngine {
     const rows = this.db.getSessionStripRows(sessionId);
 
     const aggregateVolumeUsd = rows.reduce((acc, r) => acc + r.totalVolumeUsd, 0);
-    const tlpValues = rows
-      .map((r) => r.realizedTlpBps)
-      .filter((v): v is number => v !== null);
+    const tlpValues = rows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
     const meanRealizedTlpBps = mean(tlpValues);
     const medianRealizedTlpBps = median(tlpValues);
     const disps = rows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
@@ -553,9 +546,7 @@ export class MetricsEngine {
       });
     }
 
-    const filteredPools = opts?.issuer
-      ? pools.filter((p) => p.issuer === opts.issuer)
-      : pools;
+    const filteredPools = opts?.issuer ? pools.filter((p) => p.issuer === opts.issuer) : pools;
     const recentPrints = this.db.getSwapPrints({
       poolAddresses: filteredPools.map((p) => p.pool_address),
       startTs: session.status === 'settled' ? session.closeTs : undefined,
@@ -607,15 +598,9 @@ export class MetricsEngine {
       const absDrifts = allRows
         .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
         .filter((v): v is number => v !== null);
-      const tlps = allRows
-        .map((r) => r.realizedTlpBps)
-        .filter((v): v is number => v !== null);
-      const disps = allRows
-        .map((r) => r.peakDispersionBps)
-        .filter((v): v is number => v !== null);
-      const frags = allRows
-        .map((r) => r.fragilityRatio)
-        .filter((v): v is number => v !== null);
+      const tlps = allRows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
+      const disps = allRows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
+      const frags = allRows.map((r) => r.fragilityRatio).filter((v): v is number => v !== null);
 
       buckets.push({
         sessionType: type,

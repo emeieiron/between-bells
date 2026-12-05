@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { loadConfig } from '../src/config.js';
-import { BetweenBellsDb } from '../src/db/database.js';
 import { CoinGeckoRestClient } from '../src/coingecko/rest-client.js';
 import { CoinGeckoWsIngestor } from '../src/coingecko/ws-ingestor.js';
+import { loadConfig } from '../src/config.js';
+import { BetweenBellsDb } from '../src/db/database.js';
 import { EquityAnchorService } from '../src/equity/equity-anchor.js';
-import { SnapshotPoller } from '../src/workers/poller.js';
 import { GapBackfiller } from '../src/workers/backfiller.js';
+import { SnapshotPoller } from '../src/workers/poller.js';
 
 async function run(): Promise<void> {
   const config = loadConfig();
@@ -24,8 +24,13 @@ async function run(): Promise<void> {
   const polled = await poller.pollOnce();
   assert(polled >= 8, `Expected >= 8 pool snapshots inserted, got ${polled}`);
   const sampleSnap = db.getLatestSnapshot(pools[0].pool_address);
-  assert(sampleSnap && sampleSnap.price_usd > 0 && sampleSnap.reserve_usd > 0, 'Snapshot values invalid');
-  console.log(`   PASS: Polled ${polled} pools; sample ${pools[0].token_symbol} = $${sampleSnap.price_usd.toFixed(2)} (res $${Math.round(sampleSnap.reserve_usd).toLocaleString()})`);
+  assert(
+    sampleSnap && sampleSnap.price_usd > 0 && sampleSnap.reserve_usd > 0,
+    'Snapshot values invalid'
+  );
+  console.log(
+    `   PASS: Polled ${polled} pools; sample ${pools[0].token_symbol} = $${sampleSnap.price_usd.toFixed(2)} (res $${Math.round(sampleSnap.reserve_usd).toLocaleString()})`
+  );
 
   console.log('2. Testing 5m OHLCV backfill for 1 pool over past 24h...');
   const now = Math.floor(Date.now() / 1000);
@@ -40,7 +45,9 @@ async function run(): Promise<void> {
     anchor.volatility30dAnn >= 0.1 && anchor.volatility30dAnn <= 1.8,
     `Unexpected TSLA vol: ${anchor.volatility30dAnn}`
   );
-  console.log(`   PASS: TSLA close=$${anchor.closeUsd.toFixed(2)}, 30d sigma=${(anchor.volatility30dAnn * 100).toFixed(1)}%`);
+  console.log(
+    `   PASS: TSLA close=$${anchor.closeUsd.toFixed(2)}, 30d sigma=${(anchor.volatility30dAnn * 100).toFixed(1)}%`
+  );
 
   console.log('4. Testing CoinGecko WebSocket ingestor + forced disconnect auto-reconnect...');
   let eventsSeen = 0;

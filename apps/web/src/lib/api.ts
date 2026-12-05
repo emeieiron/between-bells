@@ -28,7 +28,10 @@ export const api = {
   getTickerHistory: (ticker: string) =>
     fetchJson<TickerHistoryResponse>(`/api/v1/tickers/${encodeURIComponent(ticker)}/history`),
   getTickerIntelligence: (ticker: string, refPriceUsd?: number | null) => {
-    const qs = refPriceUsd && refPriceUsd > 0 ? `?refPrice=${encodeURIComponent(refPriceUsd.toFixed(4))}` : '';
+    const qs =
+      refPriceUsd && refPriceUsd > 0
+        ? `?refPrice=${encodeURIComponent(refPriceUsd.toFixed(4))}`
+        : '';
     return fetchJson<TickerIntelligenceResponse>(
       `/api/v1/tickers/${encodeURIComponent(ticker)}/intelligence${qs}`
     );
