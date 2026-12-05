@@ -237,9 +237,9 @@ async function run(): Promise<void> {
   // Format clean token symbols (e.g. nvdax -> NVDAx, tsla -> TSLA)
   for (const p of verifiedPools) {
     if (p.issuer === 'xstocks' && p.tokenSymbol.toLowerCase().endsWith('x')) {
-      p.tokenSymbol = p.tokenSymbol.slice(0, -1).toUpperCase() + 'x';
+      p.tokenSymbol = `${p.tokenSymbol.slice(0, -1).toUpperCase()}x`;
     } else if (p.issuer === 'ondo' && p.tokenSymbol.toLowerCase().endsWith('on')) {
-      p.tokenSymbol = p.tokenSymbol.slice(0, -2).toUpperCase() + 'on';
+      p.tokenSymbol = `${p.tokenSymbol.slice(0, -2).toUpperCase()}on`;
     } else {
       p.tokenSymbol = p.tokenSymbol.toUpperCase();
     }
@@ -259,7 +259,7 @@ async function run(): Promise<void> {
 
   const configDir = path.dirname(config.poolsConfigPath);
   if (!fs.existsSync(configDir)) fs.mkdirSync(configDir, { recursive: true });
-  fs.writeFileSync(config.poolsConfigPath, JSON.stringify(output, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(config.poolsConfigPath, `${JSON.stringify(output, null, 2)}\n`, 'utf8');
 
   // Persist into SQLite
   for (const inst of instruments) {

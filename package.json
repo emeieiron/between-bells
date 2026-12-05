@@ -4,6 +4,17 @@
   "license": "Apache-2.0",
   "private": true,
   "description": "Between Bells — Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium on Solana tokenized equities when Wall Street is closed.",
+  "homepage": "https://betweenbells.online",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/emeieiron/between-bells.git"
+  },
+  "bugs": {
+    "url": "https://github.com/emeieiron/between-bells/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "discover": "pnpm --filter @between-bells/server discover",
     "backfill": "pnpm --filter @between-bells/server backfill",
@@ -14,9 +25,15 @@
     "deploy:cf": "pnpm build && pnpm --filter @between-bells/worker run deploy",
     "start": "pnpm --filter @between-bells/server start",
     "test": "pnpm --filter @between-bells/shared test && pnpm --filter @between-bells/analytics test && vitest run services/worker/test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "check": "biome check .",
+    "check:write": "biome check --write ."
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@types/node": "^22.15.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

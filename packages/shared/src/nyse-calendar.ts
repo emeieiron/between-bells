@@ -365,7 +365,6 @@ export function getMarketClockState(nowUnixSec = Math.floor(Date.now() / 1000)):
   const ny = getNyParts(nowUnixSec);
   const regime = getMarketRegimeAt(nowUnixSec);
   const isClosed = regime !== 'REGULAR_HOURS';
-  const mins = ny.hour * 60 + ny.minute;
 
   let activeClosure: ClosureWindow | null = null;
   let lastCompletedClosure: ClosureWindow;

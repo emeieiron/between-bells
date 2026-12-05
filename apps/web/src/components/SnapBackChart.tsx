@@ -1,7 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { DossierResponse } from '@between-bells/shared';
 import { getGlobalSessionWindows, getIssuerMeta } from '@between-bells/shared';
 import { formatBps, formatEtTime, formatUsd, formatUtcClock, regimeLabel } from '../lib/format';
+
+const W = 980;
+const H = 376;
+const RAIL_H = 52;
+const padL = 68;
+const padR = 24;
+const padT = 26;
+const padB = 26;
+const plotW = W - padL - padR;
+const plotH = H - padT - padB;
 
 interface SnapBackChartProps {
   dossier: DossierResponse;
@@ -24,16 +34,6 @@ export function SnapBackChart({
   const { session, stripRow, series, benchmarks = [], noArbFrictionBps = null } = dossier;
   const hasBenchmarks = benchmarks.some((b) => b.points.length >= 2);
   const halfFrictionBps = noArbFrictionBps !== null && noArbFrictionBps > 0 ? noArbFrictionBps / 2 : null;
-
-  const W = 980;
-  const H = 376;
-  const RAIL_H = 52;
-  const padL = 68;
-  const padR = 24;
-  const padT = 26;
-  const padB = 26;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
 
   const bounds = useMemo(() => {
     if (series.length === 0) {
@@ -93,10 +93,16 @@ export function SnapBackChart({
     };
   }, [series, session, stripRow, yMode, showBand, showBenchmarks, benchmarks]);
 
-  const toX = (ts: number) =>
-    padL + ((ts - bounds.minTs) / Math.max(1, bounds.maxTs - bounds.minTs)) * plotW;
-  const toY = (val: number) =>
-    padT + plotH - ((val - bounds.minY) / Math.max(1e-6, bounds.maxY - bounds.minY)) * plotH;
+  const toX = useCallback(
+    (ts: number) =>
+      padL + ((ts - bounds.minTs) / Math.max(1, bounds.maxTs - bounds.minTs)) * plotW,
+    [bounds.minTs, bounds.maxTs]
+  );
+  const toY = useCallback(
+    (val: number) =>
+      padT + plotH - ((val - bounds.minY) / Math.max(1e-6, bounds.maxY - bounds.minY)) * plotH,
+    [bounds.minY, bounds.maxY]
+  );
 
   const refZeroVal = yMode === 'bps' ? 0 : stripRow.refCloseUsd;
   const zeroY = toY(refZeroVal);
@@ -134,7 +140,7 @@ export function SnapBackChart({
         ffillD: ffillSegs.join(' '),
       };
     });
-  }, [stripRow.issuers, series, theme, yMode, bounds]);
+  }, [stripRow.issuers, series, theme, yMode, toX, toY]);
 
   // Benchmark overlay paths (BTC Spot, CME ES/NQ/GC, Wall St Ext-Hours)
   const benchmarkPaths = useMemo(() => {
@@ -162,7 +168,7 @@ export function SnapBackChart({
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [showBenchmarks, benchmarks, yMode, bounds]);
+  }, [showBenchmarks, benchmarks, yMode, bounds.minTs, bounds.maxTs, toX, toY]);
 
   const spreadAreaPath = useMemo(() => {
     if (stripRow.issuers.length < 2) return '';
@@ -179,7 +185,7 @@ export function SnapBackChart({
       return `${toX(pt.ts).toFixed(1)},${toY(v1).toFixed(1)}`;
     });
     return `M${topPts.join(' L')} L${botPts.join(' L')} Z`;
-  }, [stripRow.issuers, series, yMode, bounds]);
+  }, [stripRow.issuers, series, yMode, toX, toY]);
 
   const bandGeometry = useMemo(() => {
     const pts = series.filter((pt) => pt.ts >= session.closeTs && pt.ts <= session.openTs);
@@ -204,7 +210,7 @@ export function SnapBackChart({
         .join(' ') +
       ' Z';
     return { upperD, lowerD, fillD };
-  }, [series, session, stripRow.refCloseUsd, yMode, bounds]);
+  }, [series, session.closeTs, session.openTs, stripRow.refCloseUsd, yMode, toX, toY]);
 
   // Continuous UTC-time Global Session Rails (never vanish or falsely bridge across sparse weekend candles!)
   const sessionRails = useMemo(() => {
@@ -234,7 +240,7 @@ export function SnapBackChart({
       { id: 'EU', label: 'EUR (LDN)', segs: buildContinuous((w) => w.europeOpen) },
       { id: 'AS', label: 'ASIA (TYO)', segs: buildContinuous((w) => w.asiaOpen) },
     ];
-  }, [bounds.minTs, bounds.maxTs]);
+  }, [bounds.minTs, bounds.maxTs, toX]);
 
   const yTicks = Array.from({ length: 5 }, (_, i) => {
     const v = bounds.minY + ((bounds.maxY - bounds.minY) * i) / 4;
@@ -510,9 +516,8 @@ export function SnapBackChart({
           Awaiting 5-minute candle history for this session...
         </div>
       ) : (
-        <div
+        <section
           tabIndex={0}
-          role="region"
           aria-label={`Scrollable Snap-Back chart area for ${stripRow.ticker}`}
           className="overflow-x-auto -mx-1 px-1"
         >
@@ -584,8 +589,8 @@ export function SnapBackChart({
           })}
 
           {/* Horizontal Gridlines & Y-Axis Labels */}
-          {yTicks.map((t, i) => (
-            <g key={i}>
+          {yTicks.map((t) => (
+            <g key={`yt-${t.v.toFixed(4)}`}>
               <line
                 x1={padL}
                 y1={t.y}
@@ -835,7 +840,7 @@ export function SnapBackChart({
           {/* X-Axis Timestamps */}
           {xTicks.map((t, i) => (
             <text
-              key={i}
+              key={`xt-${t.ts}`}
               x={t.x}
               y={H - 8}
               textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
@@ -871,9 +876,9 @@ export function SnapBackChart({
                     height={7}
                     fill="var(--surface-subtle)"
                   />
-                  {rail.segs.map((s, si) => (
+                  {rail.segs.map((s) => (
                     <rect
-                      key={si}
+                      key={`${rail.id}-${s.x1.toFixed(1)}-${s.x2.toFixed(1)}`}
                       x={s.x1}
                       y={ry}
                       width={s.x2 - s.x1}
@@ -887,7 +892,7 @@ export function SnapBackChart({
             })}
           </g>
         </svg>
-        </div>
+        </section>
       )}
     </div>
   );

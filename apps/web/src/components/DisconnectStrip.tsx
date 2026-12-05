@@ -200,9 +200,8 @@ export function DisconnectStrip({
       </div>
 
       {/* Semantic Accessible Responsive Table */}
-      <div
+      <section
         tabIndex={0}
-        role="region"
         aria-labelledby="strip-heading"
         className="strip-table-region border"
         style={{
@@ -417,7 +416,7 @@ export function DisconnectStrip({
             }))}
           </tbody>
         </table>
-      </div>
+      </section>
     </section>
   );
 }

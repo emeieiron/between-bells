@@ -59,7 +59,7 @@ All-in-one TypeScript monorepo deployed to **Cloudflare Workers + Static Assets 
 │   └── web/                    # React 19 + Vite + Tailwind CSS v4 (Editorial Paper / Bloomberg Ink themes)
 └── services/
     ├── worker/                 # Production Cloudflare Worker (Hono API, D1Store, Cron, LiveTapeDO, OG PNG, RSS)
-    └── server/                 # Local Node/Fastify + SQLite server, pool discovery & historical backfill CLI
+    └── server/                 # Local Node/Hono + SQLite server, pool discovery & historical backfill CLI
 ```
 
 ---
@@ -100,18 +100,21 @@ cp .env.example .env
 # Add your COINGECKO_PRO_API_KEY to .env
 
 pnpm build
-pnpm test        # Runs NYSE calendar, TLP analytics & Telegram Widget compliance suite (23 tests)
+pnpm check       # Biome formatting & lint verification
+pnpm test        # Runs NYSE calendar, TLP analytics, OG card & Telegram Widget suite (24 tests)
 pnpm typecheck   # Typechecks all 5 workspace packages
 ```
 
 To run locally against SQLite + Vite dev server:
 ```bash
 pnpm backfill    # Optional: seed historical sessions into local SQLite
-pnpm dev:server  # Starts Fastify API on http://localhost:3000
+pnpm dev:server  # Starts local Hono API on http://localhost:3000
 pnpm dev:web     # Starts Vite frontend on http://localhost:5173
 ```
 
 ### Deploy to Cloudflare Workers + D1
+If self-hosting a fork, create your own D1 database (`npx wrangler d1 create between-bells-db`) and update `database_id` and `routes` in `services/worker/wrangler.jsonc` before deploying:
+
 ```bash
 # 1. Apply D1 migrations (0001_init.sql & 0002_hardening_and_quant.sql)
 cd services/worker
@@ -120,12 +123,20 @@ npx wrangler d1 migrations apply between-bells-db --remote
 # 2. Set your CoinGecko Pro API key as a Worker secret
 npx wrangler secret put COINGECKO_PRO_API_KEY
 
+# Optional: enable automated Telegram channel dispatches & interactive bot webhook
+# npx wrangler secret put TELEGRAM_BOT_TOKEN
+# npx wrangler secret put TELEGRAM_CHANNEL_ID
+# npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+
 # 3. Build web assets + deploy Worker, Durable Object, and 1-minute Cron trigger
 cd ../..
 pnpm deploy:cf
 ```
 
+After deploying with Telegram secrets configured, register bot commands and webhook updates once via `POST /api/v1/telegram/sync` with your `x-telegram-bot-api-secret-token` header.
+
 ---
+
 
 
 ## License

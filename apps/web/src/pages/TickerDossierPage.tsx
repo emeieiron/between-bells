@@ -95,7 +95,7 @@ export function TickerDossierPage({
   useEffect(() => {
     if (!latestOhlcvTick) return;
     setDossier((prev) => {
-      if (!prev || prev.session.status !== 'live' || prev.stripRow.ticker !== latestOhlcvTick.ticker) {
+      if (prev?.session.status !== 'live' || prev.stripRow.ticker !== latestOhlcvTick.ticker) {
         return prev;
       }
       const bucketTs = Math.floor(latestOhlcvTick.ts / 300) * 300;
@@ -148,7 +148,7 @@ export function TickerDossierPage({
   useEffect(() => {
     if (!latestPriceTick) return;
     setDossier((prev) => {
-      if (!prev || prev.session.status !== 'live' || prev.stripRow.ticker !== latestPriceTick.ticker) {
+      if (prev?.session.status !== 'live' || prev.stripRow.ticker !== latestPriceTick.ticker) {
         return prev;
       }
       let changed = false;

@@ -20,10 +20,20 @@ export interface TelegramEnv {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHANNEL_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
+  PUBLIC_ORIGIN?: string;
+  PUBLIC_CHANNEL_URL?: string;
 }
 
-const PUBLIC_ORIGIN = 'https://betweenbells.online';
-const PUBLIC_CHANNEL_URL = 'https://t.me/betweenbells';
+const DEFAULT_PUBLIC_ORIGIN = 'https://betweenbells.online';
+const DEFAULT_PUBLIC_CHANNEL_URL = 'https://t.me/betweenbells';
+
+function getPublicOrigin(env: TelegramEnv): string {
+  return (env.PUBLIC_ORIGIN?.trim() || DEFAULT_PUBLIC_ORIGIN).replace(/\/+$/, '');
+}
+
+function getPublicChannelUrl(env: TelegramEnv): string {
+  return env.PUBLIC_CHANNEL_URL?.trim() || DEFAULT_PUBLIC_CHANNEL_URL;
+}
 
 function escHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -322,7 +332,7 @@ export async function syncTelegramBotConfig(env: TelegramEnv): Promise<{
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        url: `${PUBLIC_ORIGIN}/api/v1/telegram/webhook`,
+        url: `${getPublicOrigin(env)}/api/v1/telegram/webhook`,
         secret_token: env.TELEGRAM_WEBHOOK_SECRET,
         allowed_updates: ['message', 'callback_query', 'widget_query', 'shared_widget_query'],
       }),
@@ -441,7 +451,7 @@ export async function postOpeningSettlementToTelegram(
 
   const { caption, topTicker } = buildSettlementCaption(summary, rows);
   const png = await renderSessionOgPng(summary, rows);
-  const sessionUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}`;
+  const sessionUrl = `${getPublicOrigin(env)}/session/${encodeURIComponent(sessionId)}`;
   const keyboard: InlineKeyboard = [
     [
       { text: 'Open Full Tape →', url: sessionUrl },
@@ -527,7 +537,7 @@ export async function postSundayPreFuturesToTelegram(
   lines.push('', `<i>Between Bells · Live Weekend Tape</i>`);
 
   const png = await renderSessionOgPng(summary, rows);
-  const sessionUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}`;
+  const sessionUrl = `${getPublicOrigin(env)}/session/${encodeURIComponent(sessionId)}`;
   const chatId = normalizeChannelId(env.TELEGRAM_CHANNEL_ID);
   const res = await tgSendPhoto(
     env.TELEGRAM_BOT_TOKEN,
@@ -623,8 +633,9 @@ export async function checkAndPostMicrostructureAlerts(
     `<i>Between Bells Live Microstructure Alert</i>`,
   ].join('\n');
 
-  const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(top.row.ticker)}`;
-  const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(sessionId)}/tickers/${encodeURIComponent(top.row.ticker)}/notebook`;
+  const origin = getPublicOrigin(env);
+  const dossierUrl = `${origin}/session/${encodeURIComponent(sessionId)}/${encodeURIComponent(top.row.ticker)}`;
+  const nbUrl = `${origin}/api/v1/sessions/${encodeURIComponent(sessionId)}/tickers/${encodeURIComponent(top.row.ticker)}/notebook`;
 
   const res = await tgSendPhoto(
     env.TELEGRAM_BOT_TOKEN,
@@ -786,7 +797,7 @@ async function sendPngChartForTarget(
       png,
       `between-bells-${s.sessionId}.png`,
       `<b>📊 ${escHtml(s.label)} (${s.status.toUpperCase()})</b> · Off-hours volume <code>${fmtUsd(s.aggregateVolumeUsd, true)}</code>`,
-      [[{ text: 'Open Full Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(s.sessionId)}` }]]
+      [[{ text: 'Open Full Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(s.sessionId)}` }]]
     );
     return;
   }
@@ -797,8 +808,9 @@ async function sendPngChartForTarget(
   const dossier = await metrics.buildDossier(s.session_id, upper);
   if (!dossier) return;
   const png = await renderDossierOgPng(dossier);
-  const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(dossier.stripRow.ticker)}`;
-  const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(dossier.stripRow.ticker)}/notebook`;
+  const origin = getPublicOrigin(env);
+  const dossierUrl = `${origin}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(dossier.stripRow.ticker)}`;
+  const nbUrl = `${origin}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(dossier.stripRow.ticker)}/notebook`;
   await tgSendPhoto(
     env.TELEGRAM_BOT_TOKEN,
     chatId,
@@ -972,9 +984,9 @@ export async function handleTelegramUpdate(
     const kb: InlineKeyboard = [
       [
         isPrivate
-          ? { text: '⚡ Open Live App', web_app: { url: PUBLIC_ORIGIN }, style: 'success' }
-          : { text: 'Open Web Terminal →', url: PUBLIC_ORIGIN },
-        { text: 'Join @betweenbells', url: PUBLIC_CHANNEL_URL },
+          ? { text: '⚡ Open Live App', web_app: { url: getPublicOrigin(env) }, style: 'success' }
+          : { text: 'Open Web Terminal →', url: getPublicOrigin(env) },
+        { text: 'Join @betweenbells', url: getPublicChannelUrl(env) },
       ],
       [{ text: '📊 Launch In-Chat Terminal', callback_data: 'w:t', style: 'primary' }],
     ];
@@ -1020,7 +1032,7 @@ export async function handleTelegramUpdate(
       png,
       `between-bells-${target.sessionId}.png`,
       lines.join('\n'),
-      [[{ text: 'Open Full Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(target.sessionId)}` }]]
+      [[{ text: 'Open Full Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.sessionId)}` }]]
     );
     return;
   }
@@ -1086,8 +1098,9 @@ export async function handleTelegramUpdate(
     }
 
     const png = await renderDossierOgPng(dossier);
-    const dossierUrl = `${PUBLIC_ORIGIN}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(r.ticker)}`;
-    const nbUrl = `${PUBLIC_ORIGIN}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(r.ticker)}/notebook`;
+    const origin = getPublicOrigin(env);
+    const dossierUrl = `${origin}/session/${encodeURIComponent(dossier.session.sessionId)}/${encodeURIComponent(r.ticker)}`;
+    const nbUrl = `${origin}/api/v1/sessions/${encodeURIComponent(dossier.session.sessionId)}/tickers/${encodeURIComponent(r.ticker)}/notebook`;
     await tgSendPhoto(
       env.TELEGRAM_BOT_TOKEN,
       chatId,
@@ -1126,7 +1139,7 @@ export async function handleTelegramUpdate(
       }),
     ];
     await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
-      [{ text: 'Inspect Live Tape →', url: `${PUBLIC_ORIGIN}/session/${encodeURIComponent(target.session_id)}` }],
+      [{ text: 'Inspect Live Tape →', url: `${getPublicOrigin(env)}/session/${encodeURIComponent(target.session_id)}` }],
     ]);
     return;
   }
@@ -1146,7 +1159,7 @@ export async function handleTelegramUpdate(
       }),
     ];
     await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
-      [{ text: 'Open Intraday Basis →', url: PUBLIC_ORIGIN }],
+      [{ text: 'Open Intraday Basis →', url: getPublicOrigin(env) }],
     ]);
     return;
   }
@@ -1172,7 +1185,7 @@ export async function handleTelegramUpdate(
       ),
     ];
     await tgSendMessage(env.TELEGRAM_BOT_TOKEN, chatId, lines.join('\n'), [
-      [{ text: 'Explore Between Bells →', url: PUBLIC_ORIGIN }],
+      [{ text: 'Explore Between Bells →', url: getPublicOrigin(env) }],
     ]);
   }
 }

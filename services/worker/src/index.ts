@@ -25,9 +25,24 @@ type WorkerEnv = Env & {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHANNEL_ID?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
+  PUBLIC_ORIGIN?: string;
+  PUBLIC_CHANNEL_URL?: string;
 };
 
 const app = new Hono<{ Bindings: WorkerEnv }>();
+
+async function verifyWebhookSecret(
+  provided: string | undefined,
+  expected: string | undefined
+): Promise<boolean> {
+  if (!expected || !provided) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(provided)),
+    crypto.subtle.digest('SHA-256', enc.encode(expected)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
 
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
@@ -339,9 +354,11 @@ app.get('/api/v1/stream', async (c) => {
 // Telegram Bot Webhook (Interactive Slash Commands) & Authenticated Broadcast
 // ============================================================================
 app.post('/api/v1/telegram/webhook', async (c) => {
-  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = c.req.header('x-telegram-bot-api-secret-token');
-  if (!expected || !provided || provided !== expected) {
+  const authorized = await verifyWebhookSecret(
+    c.req.header('x-telegram-bot-api-secret-token'),
+    c.env.TELEGRAM_WEBHOOK_SECRET
+  );
+  if (!authorized) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   const update = (await c.req.json().catch(() => null)) as TgUpdate | null;
@@ -369,9 +386,11 @@ app.post('/api/v1/telegram/webhook', async (c) => {
 });
 
 app.post('/api/v1/telegram/broadcast', async (c) => {
-  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = c.req.header('x-telegram-bot-api-secret-token');
-  if (!expected || !provided || provided !== expected) {
+  const authorized = await verifyWebhookSecret(
+    c.req.header('x-telegram-bot-api-secret-token'),
+    c.env.TELEGRAM_WEBHOOK_SECRET
+  );
+  if (!authorized) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   const body = (await c.req.json().catch(() => ({}))) as { sessionId?: string; force?: boolean };
@@ -396,9 +415,11 @@ app.post('/api/v1/telegram/broadcast', async (c) => {
 });
 
 app.post('/api/v1/telegram/sync', async (c) => {
-  const expected = c.env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = c.req.header('x-telegram-bot-api-secret-token');
-  if (!expected || !provided || provided !== expected) {
+  const authorized = await verifyWebhookSecret(
+    c.req.header('x-telegram-bot-api-secret-token'),
+    c.env.TELEGRAM_WEBHOOK_SECRET
+  );
+  if (!authorized) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
   const result = await syncTelegramBotConfig(c.env);

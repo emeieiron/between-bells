@@ -128,9 +128,8 @@ export function TickerScorecard({
 
       {/* Trailing Session History Table */}
       {history.sessions.length > 0 && (
-        <div
+        <section
           tabIndex={0}
-          role="region"
           aria-labelledby="scorecard-heading"
           className="mt-4 overflow-x-auto border"
           style={{ borderColor: 'var(--rule)' }}
@@ -205,7 +204,7 @@ export function TickerScorecard({
               })}
             </tbody>
           </table>
-        </div>
+        </section>
       )}
     </section>
   );

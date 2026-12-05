@@ -19,11 +19,13 @@ export function EditorialCardDialog({
 }: EditorialCardDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement>(null);
   const [cardTheme, setCardTheme] = useState<'light' | 'dark'>(defaultTheme);
   const [cardBand, setCardBand] = useState(defaultShowBand);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   useEffect(() => {
+    if (!open) return;
     setCardTheme(defaultTheme);
     setCardBand(defaultShowBand);
   }, [defaultTheme, defaultShowBand, open]);
@@ -33,6 +35,7 @@ export function EditorialCardDialog({
     if (!dlg) return;
     if (open && !dlg.open) {
       dlg.showModal();
+      downloadBtnRef.current?.focus();
     } else if (!open && dlg.open) {
       dlg.close();
     }
@@ -206,8 +209,8 @@ export function EditorialCardDialog({
             </button>
 
             <button
+              ref={downloadBtnRef}
               type="button"
-              autoFocus
               onClick={handleDownload}
               className="font-mono-tabular flex-1 sm:flex-none cursor-pointer border px-4 py-2 sm:py-1.5 text-xs font-semibold uppercase tracking-wider"
               style={{

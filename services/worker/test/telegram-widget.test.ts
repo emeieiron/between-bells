@@ -328,7 +328,9 @@ describe('Telegram Bot API 10.4 Widget compliance', () => {
         readyCalled = true;
       },
       onEvent(type: string, fn: () => void) {
-        (twListeners[type] ||= []).push(fn);
+        const list = twListeners[type] ?? [];
+        list.push(fn);
+        twListeners[type] = list;
       },
       openLink() {},
       openTelegramLink() {},
@@ -344,7 +346,9 @@ describe('Telegram Bot API 10.4 Widget compliance', () => {
         hidden: false,
         getElementById: (id: string) => nodes[id],
         addEventListener: (type: string, fn: (ev: unknown) => void) => {
-          (listeners[type] ||= []).push(fn);
+          const list = listeners[type] ?? [];
+          list.push(fn);
+          listeners[type] = list;
         },
       },
       setInterval,

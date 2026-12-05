@@ -125,9 +125,8 @@ export function PrintTape({
           No swap prints match the active filter for this window.
         </div>
       ) : (
-        <div
+        <section
           tabIndex={0}
-          role="region"
           aria-labelledby="print-tape-heading"
           className="overflow-x-auto max-h-[380px] overflow-y-auto border"
           style={{ borderColor: 'var(--rule)' }}
@@ -221,7 +220,7 @@ export function PrintTape({
               })}
             </tbody>
           </table>
-        </div>
+        </section>
       )}
     </section>
   );

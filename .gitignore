@@ -8,16 +8,19 @@
 
 # Dependencies & builds
 node_modules/
+.pnpm-store/
 dist/
 build/
+coverage/
 .turbo/
 
-# Local databases & logs
+# Local databases, logs & media exports
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
 *.db
 data/
+exports/
 logs/
 *.log
 

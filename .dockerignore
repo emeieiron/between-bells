@@ -1,0 +1,32 @@
+.git/
+.github/
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+
+# Dependencies, caches & builds
+node_modules/
+**/node_modules/
+.pnpm-store/
+**/dist/
+build/
+coverage/
+
+# Local databases, logs & media exports
+data/
+exports/
+logs/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.log
+*.mp4

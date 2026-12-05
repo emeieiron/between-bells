@@ -32,9 +32,8 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
         </span>
       </div>
 
-      <div
+      <section
         tabIndex={0}
-        role="region"
         aria-labelledby="intraday-heading"
         className="strip-table-region border"
         style={{
@@ -163,7 +162,7 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
             })}
           </tbody>
         </table>
-      </div>
+      </section>
     </section>
   );
 }

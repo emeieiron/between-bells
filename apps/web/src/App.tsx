@@ -46,7 +46,7 @@ function getInitialTheme(): 'light' | 'dark' {
   try {
     const stored = localStorage.getItem('color-scheme');
     if (stored === 'dark' || stored === 'light') return stored;
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
       return 'dark';
     }
   } catch {}
@@ -55,6 +55,8 @@ function getInitialTheme(): 'light' | 'dark' {
 
 export function App() {
   const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+  const routeRef = useRef(route);
+  routeRef.current = route;
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
 
   const [status, setStatus] = useState<StatusResponse | null>(null);
@@ -147,6 +149,7 @@ export function App() {
 
   // Metadata bootstrap (re-runs when bell elapses or user retries)
   useEffect(() => {
+    void reloadNonce;
     let cancelled = false;
     setBootstrapError(null);
     Promise.all([
@@ -165,7 +168,8 @@ export function App() {
         if (rwaEco) setRwaEcosystem(rwaEco);
 
         setSelectedSessionId((prev) => {
-          if (route.view !== 'home') return route.sessionId;
+          const curRoute = routeRef.current;
+          if (curRoute.view !== 'home') return curRoute.sessionId;
           if (prev && sessRes.sessions.some((s) => s.sessionId === prev)) return prev;
           const live = sessRes.sessions.find((s) => s.status === 'live' || s.status === 'settling');
           const wknd = sessRes.sessions.find((s) => s.sessionType !== 'overnight');
@@ -184,6 +188,7 @@ export function App() {
 
   // Fetch Strip ONLY when viewing home or session route (never redundantly on direct dossier entry)
   useEffect(() => {
+    void reloadNonce;
     if (route.view === 'dossier' || !selectedSessionId) return;
     let cancelled = false;
     setStripLoading(true);

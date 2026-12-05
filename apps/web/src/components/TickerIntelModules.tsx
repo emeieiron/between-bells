@@ -183,9 +183,8 @@ export function TickerIntelModules({
                 No active CoinGecko CEX/DEX venue tickers reported for this wrapper.
               </div>
             ) : (
-              <div
+              <section
                 tabIndex={0}
-                role="region"
                 aria-label={`${ticker} CEX vs DEX venues`}
                 className="mt-3 overflow-x-auto border"
                 style={{ borderColor: 'var(--rule)' }}
@@ -201,13 +200,13 @@ export function TickerIntelModules({
                     </tr>
                   </thead>
                   <tbody>
-                    {cexVsDex.venues.slice(0, 8).map((v, idx) => {
+                    {cexVsDex.venues.slice(0, 8).map((v) => {
                       const avgDepth =
                         v.depthUp2PctUsd !== null && v.depthDown2PctUsd !== null
                           ? Math.round((v.depthUp2PctUsd + v.depthDown2PctUsd) / 2)
                           : v.depthUp2PctUsd ?? v.depthDown2PctUsd;
                       return (
-                        <tr key={`${v.marketId}-${v.pair}-${idx}`} className="border-b last:border-b-0" style={{ borderColor: 'var(--rule)' }}>
+                        <tr key={`${v.marketId}-${v.pair}-${v.tokenSymbol}-${v.marketType}`} className="border-b last:border-b-0" style={{ borderColor: 'var(--rule)' }}>
                           <td className="px-2.5 py-2 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <span
@@ -245,7 +244,7 @@ export function TickerIntelModules({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </section>
             )}
           </div>
           <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
@@ -414,9 +413,8 @@ export function TickerIntelModules({
                 No top trader attribution data returned yet for this token.
               </div>
             ) : (
-              <div
+              <section
                 tabIndex={0}
-                role="region"
                 aria-label={`${ticker} top realized PnL traders`}
                 className="mt-3 overflow-x-auto border"
                 style={{ borderColor: 'var(--rule)' }}
@@ -462,7 +460,7 @@ export function TickerIntelModules({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
             )}
           </div>
         </div>
@@ -575,9 +573,8 @@ export function TickerIntelModules({
                 })}
               </div>
             ) : (
-              <div
+              <section
                 tabIndex={0}
-                role="region"
                 aria-label={`All Solana DEX pools for ${ticker}`}
                 className="mt-3 overflow-x-auto border"
                 style={{ borderColor: 'var(--rule)' }}
@@ -629,7 +626,7 @@ export function TickerIntelModules({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
             )}
           </div>
         </div>
