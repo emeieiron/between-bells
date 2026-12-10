@@ -2,11 +2,24 @@
 
 **Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium (TLP) on Solana tokenized U.S. equities when NYSE and Nasdaq are closed.**
 
-Live deployment: https://betweenbells.online  
-Telegram Channel: https://t.me/betweenbells  
-RSS Digest Feed: https://betweenbells.online/rss.xml
+**Who it's for:** anyone who trades or makes markets in Solana tokenized stocks (xStocks, Backpack Securities) outside Wall Street hours and needs to know, before the 09:30 ET open, whether an overnight move is real price discovery or a thin-liquidity overshoot that will snap back.
 
-![Between Bells — Home & NVDA Snap-Back Dossier](docs/preview.png)
+- **Live app:** https://betweenbells.online
+- **Demo video (3 min):** <!-- TODO: paste your YouTube, Loom or X link, viewable by anyone with the link -->
+- **Telegram channel:** https://t.me/betweenbells
+- **RSS digest feed:** https://betweenbells.online/rss.xml
+
+> **Built for Long Tail (Coingecko API x Superteam), Analytics, Data & Media track.** All code in this repository was written during the build window: the first commit is dated 3 December 2026. Sessions in the archive dated before 3 December were backfilled from CoinGecko historical 5-minute data with `pnpm backfill`. <!-- TODO: confirm the backfill sentence is right -->
+
+## Screenshots
+
+![Between Bells: Home & NVDA Snap-Back Dossier](docs/preview.png)
+
+<!-- TODO: add 1 to 3 more images (the track asks for 2 to 4 in total). Suggested:
+![Disconnect Strip: live off-hours drift across 14 tickers](docs/screenshot-strip.png)
+![Snap-Back Dossier with Solscan-linked Print Tape](docs/screenshot-dossier.png)
+![Tokenized Stocks Ecosystem & 24/7 RWA Perpetuals](docs/screenshot-rwa.png)
+-->
 
 ---
 
@@ -29,7 +42,7 @@ When U.S. equity exchanges close overnight, for holidays, or across 65–68+ hou
 
 ---
 
-## CoinGecko Pro API Integration
+## How CoinGecko API is used
 
 Between Bells uses CoinGecko Pro REST, Onchain (GeckoTerminal), RWA, Derivatives, and 4-channel WebSocket APIs natively across the application:
 
@@ -43,6 +56,33 @@ Between Bells uses CoinGecko Pro REST, Onchain (GeckoTerminal), RWA, Derivatives
 | **4-Channel WebSocket (`LiveTapeDO`)** | `OnchainTrade` (`G2`), `OnchainSimpleTokenPrice` (`G1`)<br>`OnchainOHLCV` (`G3`), `OnchainPoolStats` (`G5`)                                                                                                              | On-demand Cloudflare Durable Object fans out real-time swap prints, price ticks, 5m live candle updates, and rolling 5m/1h buy-vs-sell orderflow over SSE. |
 
 Additional real-market data sources: **Jupiter Quote API** (`lite-api.jup.ag/swap/v1/quote`) for decimal-agnostic `$1K/$10K/$25K` executable CLMM depth, and **Yahoo Finance** (with optional **Alpaca** fallback) for official NYSE/Nasdaq close/open anchors and extended-hours benchmarks.
+
+Every screen that shows CoinGecko data is credited "Data by CoinGecko API", following CoinGecko's attribution guide. <!-- TODO: true only once the app shows this credit on every screen; today the home page has none -->
+
+---
+
+## How Solana is used
+
+Between Bells is built entirely on Solana onchain market data. Everything it measures happens in Solana DEX pools.
+
+- **Instruments:** 14 U.S. equities, ETFs and gold, tokenized by two Solana issuers, xStocks and Backpack Securities. 9 tickers trade under both issuers, which is how the cross-issuer split is measured.
+- **Pools:** 23 verified Solana USDC pools (15 Raydium CLMM, 4 Orca, 2 Meteora, 2 ZeroFi), listed with their pool and mint addresses in [`config/pools.json`](config/pools.json).
+- **Onchain data, live:** swap prints, price ticks, 5-minute candles and pool stats stream from CoinGecko's onchain WebSocket channels for every pool. Top traders and holders come from the onchain token endpoints.
+- **Executable depth:** a 1-minute Cron in the Worker asks the Jupiter Quote API for USDC round trips of $1K, $10K and $25K on each token, which gives the real cost of trading size off-hours, not just the quoted price.
+- **Verifiable on Solscan:** every swap on the Print Tape links to its Solana transaction, and every pool and holder wallet links to its Solscan account page.
+
+Between Bells reads Solana; it does not ask for a wallet or send transactions. <!-- TODO: if you add a wallet, Action or Blink before 15 Dec, describe it here -->
+
+---
+
+## What Between Bells adds
+
+<!-- TODO: one or two sentences on how this goes further than the Builder Kit's "Tokenized stocks on Solana" recipe, in your own words -->
+
+- **Opening-bell settlement:** each closure is settled against the official 09:30 ET open and given a verdict (`PRICE_DISCOVERY`, `PARTIAL_OVERSHOOT`, `MIRAGE_REVERSAL`, `STALE_TAPE`, `QUIET_TAPE`).
+- **Two issuers, one stock:** xStocks vs. Backpack price split and single-issuer depeg flags.
+- **Real cost of size:** Jupiter round-trip quotes next to quoted prices.
+- **Reproducible:** a downloadable Jupyter notebook per dossier, plus RSS and Telegram dispatches after every open.
 
 ---
 
@@ -85,6 +125,23 @@ All-in-one TypeScript monorepo deployed to **Cloudflare Workers + Static Assets 
 | `POST /api/v1/telegram/webhook`                                                                                         | Secret-authenticated Telegram Bot webhook (`/widget` interactive terminal + Mini App + Bot API 10.4 `widget_query` & `callback_query`, `/tape`, `/check`, `/split`, `/intraday`, `/rwa`) |
 | `POST /api/v1/telegram/sync`                                                                                            | Secret-authenticated bot command menu & webhook `allowed_updates` sync (`message`, `callback_query`, `widget_query`, `shared_widget_query`)                                              |
 | `GET /api/v1/og/home.png`<br>`GET /api/v1/og/session/:sessionId.png`<br>`GET /api/v1/og/session/:sessionId/:ticker.png` | Zero-dependency edge-rendered `1200×630` PNG OpenGraph preview cards                                                                                                                     |
+
+---
+
+## Run it as a judge
+
+**No key needed:** the live app at https://betweenbells.online shows everything, including archived sessions.
+
+**Locally, with the free hackathon key:** the Analyst key that Long Tail builders get works as a Pro key. In `.env`, set:
+
+```bash
+COINGECKO_API_TIER=pro
+COINGECKO_PRO_API_KEY=<your Analyst key>
+```
+
+Then follow Setup & Local Run below, and run `pnpm backfill` before `pnpm dev:server`. Without it, the local database starts empty and fills only as the poller runs.
+
+**With a free Demo key:** set `COINGECKO_API_TIER=demo` and `COINGECKO_DEMO_API_KEY`. Live WebSocket streaming is off in this mode. <!-- TODO: check which panels stay empty on a Demo key and say so here -->
 
 ---
 
@@ -146,3 +203,5 @@ After deploying with Telegram secrets configured, register bot commands and webh
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
+
+Data by [CoinGecko API](https://www.coingecko.com/en/api).
