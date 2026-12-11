@@ -7,10 +7,12 @@ import type {
   TermStructureBucket,
 } from '@between-bells/shared';
 import { useState } from 'react';
+import { COINGECKO_API_URL } from '../components/DataCredit';
 import { DisconnectStrip } from '../components/DisconnectStrip';
 import { DispatchesSection } from '../components/DispatchesSection';
 import { IntradayBasisStrip } from '../components/IntradayBasisStrip';
 import { RwaEcosystemBar } from '../components/RwaEcosystemBar';
+import { useIsSampleData } from '../lib/data-mode';
 import { formatBps, formatUsd } from '../lib/format';
 
 interface HomePageProps {
@@ -45,6 +47,7 @@ export function HomePage({
   onSelectTicker,
 }: HomePageProps) {
   const isRegularHours = status?.clock.regime === 'REGULAR_HOURS';
+  const sample = useIsSampleData();
   const [viewMode, setViewMode] = useState<'auto' | 'closure' | 'intraday'>('auto');
   const showIntraday =
     intraday !== null &&
@@ -78,6 +81,7 @@ export function HomePage({
             SOLANA TOKENIZED EQUITIES · EMPIRICAL MARKET-MICROSTRUCTURE PUBLICATION
           </span>
           <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
+            {sample && <span style={{ color: 'var(--amber)' }}>SAMPLE DATA · </span>}
             {activeSession
               ? `${activeSession.label.toUpperCase()} (${activeSession.closeDate} → ${activeSession.openDate})`
               : 'LOADING SESSION'}
@@ -296,6 +300,7 @@ export function HomePage({
         termStructure={termStructure}
         selectedSessionId={activeSession?.sessionId ?? null}
         onSelectSession={onSelectSession}
+        loading={loading}
       />
 
       {/* Global CoinGecko RWA & 24/7 Perpetuals Ecosystem Context */}
@@ -310,7 +315,7 @@ export function HomePage({
           paddingBottom: 'max(2.5rem, env(safe-area-inset-bottom, 0px))',
         }}
       >
-        <div className="inline-flex items-center gap-2">
+        <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
           <img
             src="/favicon.svg"
             alt=""
@@ -319,6 +324,18 @@ export function HomePage({
             className="h-4 w-4 rounded-[3px] shrink-0"
           />
           <strong style={{ color: 'var(--ink)' }}>Between Bells</strong>
+          <span className="font-mono-tabular">
+            · Market data powered by{' '}
+            <a
+              href={COINGECKO_API_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+              style={{ color: 'var(--ink)' }}
+            >
+              CoinGecko API
+            </a>
+          </span>
         </div>
         <div className="font-mono-tabular flex flex-wrap items-center gap-4">
           <a

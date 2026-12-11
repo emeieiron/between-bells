@@ -1,7 +1,9 @@
 import type { SwapPrint } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
 import { useMemo, useState } from 'react';
+import { isSampleTxHash } from '../lib/data-mode';
 import { formatBps, formatEtTime, formatUsd } from '../lib/format';
+import { DataCredit } from './DataCredit';
 
 interface PrintTapeProps {
   prints: SwapPrint[];
@@ -238,15 +240,19 @@ export function PrintTape({
                       )}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <a
-                        href={`https://solscan.io/tx/${p.txHash}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline"
-                        style={{ color: 'var(--ink-muted)' }}
-                      >
-                        {p.txHash.slice(0, 6)}…
-                      </a>
+                      {isSampleTxHash(p.txHash) ? (
+                        <span style={{ color: 'var(--ink-faint)' }}>sample</span>
+                      ) : (
+                        <a
+                          href={`https://solscan.io/tx/${p.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                          style={{ color: 'var(--ink-muted)' }}
+                        >
+                          {p.txHash.slice(0, 6)}…
+                        </a>
+                      )}
                     </td>
                   </tr>
                 );
@@ -255,6 +261,7 @@ export function PrintTape({
           </table>
         </section>
       )}
+      <DataCredit />
     </section>
   );
 }

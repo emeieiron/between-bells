@@ -7,6 +7,7 @@ import type {
 import { getIssuerMeta } from '@between-bells/shared';
 import { useEffect, useMemo, useState } from 'react';
 import type { OhlcvTickEvent, PoolStatsEvent, PriceTickEvent } from '../App';
+import { DataCredit } from '../components/DataCredit';
 import { EditorialCardDialog } from '../components/EditorialCardDialog';
 import { ImpactExplorer } from '../components/ImpactExplorer';
 import { PrintTape } from '../components/PrintTape';
@@ -390,6 +391,7 @@ export function TickerDossierPage({
         showBand={showBand}
         onToggleBand={() => setShowBand((b) => !b)}
       />
+      <DataCredit others="Official close and open: Yahoo Finance" />
 
       {/* Two-Column Microstructure Breakdown */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">

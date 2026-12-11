@@ -8,6 +8,7 @@ import { CoinGeckoWsIngestor } from './coingecko/ws-ingestor.js';
 import { loadConfig } from './config.js';
 import { BetweenBellsDb } from './db/database.js';
 import { EquityAnchorService } from './equity/equity-anchor.js';
+import { seedSampleDatabase } from './fixtures/sample-data.js';
 import { GapBackfiller } from './workers/backfiller.js';
 import { MetricsEngine } from './workers/metrics-engine.js';
 import { SnapshotPoller } from './workers/poller.js';
@@ -18,8 +19,10 @@ async function main(): Promise<void> {
   const db = new BetweenBellsDb(config.databasePath);
 
   // Ensure DB is hydrated from config/pools.json on boot
+  let poolsConfig: PoolsConfigFile | null = null;
   if (fs.existsSync(config.poolsConfigPath)) {
     const parsed = JSON.parse(fs.readFileSync(config.poolsConfigPath, 'utf8')) as PoolsConfigFile;
+    poolsConfig = parsed;
     for (const inst of parsed.instruments) db.upsertInstrument(inst);
     for (const pool of parsed.pools) db.upsertPool(pool);
     db.deactivatePoolsNotIn(parsed.pools.map((p) => p.poolAddress));
@@ -58,6 +61,21 @@ async function main(): Promise<void> {
   const metrics = new MetricsEngine(db, (poolAddr) => wsIngestor.liveQuotes.get(poolAddr));
   sessionManager = new SessionManager({ db, equity, backfiller, metrics });
 
+  if (config.dataMode === 'fixture') {
+    if (db.getSessions().length === 0 && poolsConfig) {
+      const seeded = seedSampleDatabase(
+        db,
+        metrics,
+        poolsConfig.pools.filter((p) => p.enabled)
+      );
+      console.log(
+        `[between-bells] Sample-data mode: generated ${seeded.sessions} sessions, ${seeded.candles} candles and ${seeded.prints} swap prints (synthetic, no API key used)`
+      );
+    } else {
+      console.log('[between-bells] Sample-data mode: using the existing sample database');
+    }
+  }
+
   const poller = new SnapshotPoller({
     db,
     cg,
@@ -67,7 +85,9 @@ async function main(): Promise<void> {
   });
 
   sseHub.start();
-  sessionManager.start();
+  if (config.dataMode === 'live') {
+    sessionManager.start();
+  }
   if (config.enablePoller) {
     poller.start();
   }

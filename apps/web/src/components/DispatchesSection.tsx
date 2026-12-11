@@ -1,11 +1,14 @@
 import type { SessionSummary, TermStructureBucket } from '@between-bells/shared';
 import { formatBps, formatUsd } from '../lib/format';
+import { DataCredit } from './DataCredit';
 
 interface DispatchesSectionProps {
   sessions: SessionSummary[];
   termStructure: TermStructureBucket[];
   selectedSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
+  /** True while the archive is still loading, so the empty columns show a placeholder. */
+  loading?: boolean;
 }
 
 export function DispatchesSection({
@@ -13,6 +16,7 @@ export function DispatchesSection({
   termStructure,
   selectedSessionId,
   onSelectSession,
+  loading = false,
 }: DispatchesSectionProps) {
   const settled = sessions.filter((s) => s.status === 'settled');
   // Highlight flagship weekend/holiday editions + most recent settled overnight
@@ -43,6 +47,19 @@ export function DispatchesSection({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Settled Editorial Dispatches */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:col-span-8">
+            {featured.length === 0 && (
+              <div
+                className="border p-6 text-center font-mono-tabular text-xs md:col-span-2"
+                style={{
+                  borderColor: 'var(--rule)',
+                  backgroundColor: 'var(--surface)',
+                  color: 'var(--ink-muted)',
+                  borderRadius: '2px',
+                }}
+              >
+                {loading ? 'Loading settled editions...' : 'No settled editions archived yet.'}
+              </div>
+            )}
             {featured.map((s, idx) => {
               const isSelected = s.sessionId === selectedSessionId;
               const disc = s.verdictBreakdown.PRICE_DISCOVERY ?? 0;
@@ -184,6 +201,18 @@ export function DispatchesSection({
               </p>
 
               <div className="mt-4 space-y-3">
+                {termStructure.length === 0 && (
+                  <div
+                    className="border p-3 font-mono-tabular text-[11px]"
+                    style={{
+                      borderColor: 'var(--rule)',
+                      backgroundColor: 'var(--bg)',
+                      color: 'var(--ink-muted)',
+                    }}
+                  >
+                    {loading ? 'Loading closure buckets...' : 'No settled closures yet.'}
+                  </div>
+                )}
                 {termStructure.map((b) => {
                   const primaryTlp = b.medianRealizedTlpBps ?? b.meanRealizedTlpBps;
                   const maxTlp = Math.max(
@@ -233,9 +262,17 @@ export function DispatchesSection({
                             className="text-[9.5px] uppercase"
                             style={{ color: 'var(--ink-muted)' }}
                           >
-                            Peak Split
+                            Avg Peak Split
                           </div>
-                          <strong>{formatBps(b.meanPeakDispersionBps, false)}</strong>
+                          <strong
+                            title={
+                              b.sessionCount === 1
+                                ? 'Peak Split of the one settled session in this bucket'
+                                : `Average of the Peak Split of each of the ${b.sessionCount} settled sessions`
+                            }
+                          >
+                            {formatBps(b.meanPeakDispersionBps, false)}
+                          </strong>
                         </div>
                         <div>
                           <div
@@ -262,6 +299,7 @@ export function DispatchesSection({
             </p>
           </aside>
         </div>
+        <DataCredit others="Official opening auctions: Yahoo Finance" />
       </div>
     </section>
   );

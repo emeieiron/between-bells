@@ -578,3 +578,30 @@ export function isPrimaryIssuerDepeg(row: StripRow): boolean {
   }
   return false;
 }
+
+/**
+ * A session's headline "Peak Split": the widest xStocks vs. Backpack divergence any single
+ * ticker reached during the closure. Single-issuer tickers carry no split and are ignored.
+ */
+export function computeSessionPeakSplitBps(
+  rows: ReadonlyArray<Pick<StripRow, 'peakDispersionBps'>>
+): number | null {
+  const splits = rows
+    .map((r) => r.peakDispersionBps)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  return splits.length > 0 ? Math.max(...splits) : null;
+}
+
+/**
+ * Term-structure "Avg Peak Split" for a closure bucket: the mean of each session's headline
+ * Peak Split, so a bucket holding one session shows exactly that session's edition-card figure.
+ */
+export function computeMeanSessionPeakSplitBps(
+  rowsBySession: ReadonlyArray<ReadonlyArray<Pick<StripRow, 'peakDispersionBps'>>>
+): number | null {
+  const peaks = rowsBySession
+    .map((rows) => computeSessionPeakSplitBps(rows))
+    .filter((v): v is number => v !== null);
+  if (peaks.length === 0) return null;
+  return Math.round((peaks.reduce((a, b) => a + b, 0) / peaks.length) * 10) / 10;
+}

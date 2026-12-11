@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "license": "Apache-2.0",
   "private": true,
-  "description": "Between Bells — Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium on Solana tokenized equities when Wall Street is closed.",
+  "description": "Between Bells \u2014 Empirical market-microstructure publication & live monitor measuring the Liquidity-of-Time Premium on Solana tokenized equities when Wall Street is closed.",
   "homepage": "https://betweenbells.online",
   "repository": {
     "type": "git",
@@ -19,7 +19,9 @@
     "discover": "pnpm --filter @between-bells/server discover",
     "backfill": "pnpm --filter @between-bells/server backfill",
     "smoke": "pnpm --filter @between-bells/server smoke",
+    "sample": "pnpm --filter @between-bells/server sample",
     "dev:server": "pnpm --filter @between-bells/server dev",
+    "dev:sample": "pnpm --filter @between-bells/server dev:sample",
     "dev:web": "pnpm --filter @between-bells/web dev",
     "build": "pnpm --filter @between-bells/shared build && pnpm --filter @between-bells/analytics build && pnpm --filter @between-bells/server build && pnpm --filter @between-bells/web build && pnpm --filter @between-bells/worker typecheck",
     "deploy:cf": "pnpm build && pnpm --filter @between-bells/worker run deploy",

@@ -1,5 +1,6 @@
 import type { RwaEcosystemResponse } from '@between-bells/shared';
 import { formatUsd } from '../lib/format';
+import { DataCredit } from './DataCredit';
 
 interface RwaEcosystemBarProps {
   data: RwaEcosystemResponse;
@@ -276,6 +277,7 @@ export function RwaEcosystemBar({ data, onSelectTicker }: RwaEcosystemBarProps) 
             )}
           </div>
         </div>
+        <DataCredit />
       </div>
     </section>
   );

@@ -57,7 +57,7 @@ Between Bells uses CoinGecko Pro REST, Onchain (GeckoTerminal), RWA, Derivatives
 
 Additional real-market data sources: **Jupiter Quote API** (`lite-api.jup.ag/swap/v1/quote`) for decimal-agnostic `$1K/$10K/$25K` executable CLMM depth, and **Yahoo Finance** (with optional **Alpaca** fallback) for official NYSE/Nasdaq close/open anchors and extended-hours benchmarks.
 
-Every screen that shows CoinGecko data is credited "Data by CoinGecko API", following CoinGecko's attribution guide. <!-- TODO: true only once the app shows this credit on every screen; today the home page has none -->
+Every block that shows CoinGecko data carries a "Powered by CoinGecko API" credit linked to CoinGecko's API page, following CoinGecko's attribution guide. Data from Yahoo Finance and Jupiter is named separately next to it, so it is never credited to CoinGecko.
 
 ---
 
@@ -141,7 +141,19 @@ COINGECKO_PRO_API_KEY=<your Analyst key>
 
 Then follow Setup & Local Run below, and run `pnpm backfill` before `pnpm dev:server`. Without it, the local database starts empty and fills only as the poller runs.
 
-**With a free Demo key:** set `COINGECKO_API_TIER=demo` and `COINGECKO_DEMO_API_KEY`. Live WebSocket streaming is off in this mode. <!-- TODO: check which panels stay empty on a Demo key and say so here -->
+**With a free Demo key:** set `COINGECKO_API_TIER=demo` and `COINGECKO_DEMO_API_KEY`. Live WebSocket streaming is off in this mode, so live prices refresh from REST every 2 minutes instead of streaming.
+
+**With no key at all (sample data):** run
+
+```bash
+pnpm install
+pnpm build
+pnpm dev:sample   # then open http://localhost:3000
+```
+
+This starts the local server in `DATA_MODE=fixture`. It generates a sample archive for all 23 pools in `config/pools.json` across five closures (a weeknight pair, a weekend, Thanksgiving and the Black Friday weekend) into `data/sample.sqlite`, and makes no CoinGecko, Jupiter or Yahoo calls. The prices are synthetic, and the app labels them as sample data. Every number on screen still comes out of the same metrics engine that runs on live data. `pnpm sample` rebuilds the sample database from scratch.
+
+On the local server, with any key or none, the intraday basis view, the RWA ecosystem bar and the dossier's market-intelligence panels do not appear: those come from the Cloudflare Worker that serves the live site.
 
 ---
 
@@ -162,7 +174,7 @@ cp .env.example .env
 
 pnpm build
 pnpm check       # Biome formatting & lint verification
-pnpm test        # Runs NYSE calendar, TLP analytics, OG card, API security & Telegram Widget suite (28 tests)
+pnpm test        # Runs NYSE calendar, TLP analytics, OG card, API security & Telegram Widget suite (31 tests)
 pnpm typecheck   # Typechecks all 5 workspace packages
 ```
 
@@ -204,4 +216,4 @@ After deploying with Telegram secrets configured, register bot commands and webh
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
-Data by [CoinGecko API](https://www.coingecko.com/en/api).
+Powered by [CoinGecko API](https://www.coingecko.com/en/api/?utm_source=between-bells&utm_medium=referral).

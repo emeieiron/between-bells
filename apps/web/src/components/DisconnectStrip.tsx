@@ -1,6 +1,7 @@
 import type { InstrumentCategory, SessionSummary, StripRow } from '@between-bells/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { formatBps, formatPctFromBps, formatUsd, verdictMeta } from '../lib/format';
+import { DataCredit } from './DataCredit';
 import { DriftGauge } from './DriftGauge';
 
 interface DisconnectStripProps {
@@ -465,6 +466,7 @@ export function DisconnectStrip({ session, rows, theme, onSelectTicker }: Discon
           </tbody>
         </table>
       </section>
+      <DataCredit others="Official closes: Yahoo Finance · Round trips: Jupiter quotes" />
     </section>
   );
 }

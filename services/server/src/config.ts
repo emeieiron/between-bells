@@ -39,7 +39,12 @@ export function loadConfig(): ServerConfig {
       ? (process.env.COINGECKO_PRO_API_KEY ?? '')
       : (process.env.COINGECKO_DEMO_API_KEY ?? '');
 
-  const dbPathRaw = process.env.DATABASE_PATH ?? './data/between-bells.sqlite';
+  const dataMode: 'live' | 'fixture' = process.env.DATA_MODE === 'fixture' ? 'fixture' : 'live';
+  // Sample-data mode keeps its own database so it never mixes with a real local archive.
+  const dbPathRaw =
+    dataMode === 'fixture'
+      ? (process.env.SAMPLE_DATABASE_PATH ?? './data/sample.sqlite')
+      : (process.env.DATABASE_PATH ?? './data/between-bells.sqlite');
   const databasePath = path.isAbsolute(dbPathRaw) ? dbPathRaw : path.resolve(REPO_ROOT, dbPathRaw);
 
   return {
@@ -60,8 +65,9 @@ export function loadConfig(): ServerConfig {
       process.env.SNAPSHOT_INTERVAL_MS ?? (tier === 'demo' ? 120_000 : 60_000)
     ),
     dailyCreditWarnThreshold: Number(process.env.DAILY_CREDIT_WARN_THRESHOLD ?? 25_000),
-    enableWs: process.env.ENABLE_WS !== 'false' && tier === 'pro',
-    enablePoller: process.env.ENABLE_POLLER !== 'false',
-    dataMode: process.env.DATA_MODE === 'fixture' ? 'fixture' : 'live',
+    // Sample-data mode makes no CoinGecko, Jupiter or Yahoo calls at all.
+    enableWs: dataMode === 'live' && process.env.ENABLE_WS !== 'false' && tier === 'pro',
+    enablePoller: dataMode === 'live' && process.env.ENABLE_POLLER !== 'false',
+    dataMode,
   };
 }

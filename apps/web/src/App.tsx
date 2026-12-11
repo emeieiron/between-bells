@@ -11,6 +11,7 @@ import type {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MarketClock } from './components/MarketClock';
 import { api, subscribeLiveStream } from './lib/api';
+import { DataModeContext } from './lib/data-mode';
 import { HomePage } from './pages/HomePage';
 import { TickerDossierPage } from './pages/TickerDossierPage';
 
@@ -392,54 +393,63 @@ export function App() {
     setReloadNonce((n) => n + 1);
   }, []);
 
-  return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
-      <MarketClock
-        clock={status?.clock ?? null}
-        wsConnected={status?.ws.connected ?? false}
-        sessions={sessions}
-        selectedSessionId={route.view === 'dossier' ? route.sessionId : selectedSessionId}
-        onSelectSession={handleSelectSession}
-        onGoHome={() => navigate('/')}
-        onBellElapsed={handleBellElapsed}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-      />
+  // Keep the home page in its loading state until the first session strip has arrived, so a
+  // first visit never flashes "No ticker metrics archived" before the data loads.
+  const homeLoading =
+    stripLoading ||
+    (!bootstrapError &&
+      (status === null || (selectedSessionId !== null && activeSession === null && !stripError)));
 
-      {route.view !== 'dossier' ? (
-        <HomePage
-          status={status}
+  return (
+    <DataModeContext.Provider value={status?.dataMode === 'fixture' ? 'fixture' : 'live'}>
+      <div className="min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
+        <MarketClock
+          clock={status?.clock ?? null}
+          wsConnected={status?.ws.connected ?? false}
           sessions={sessions}
-          activeSession={activeSession}
-          rows={rows}
-          termStructure={termStructure}
-          intraday={intraday}
-          rwaEcosystem={rwaEcosystem}
-          loading={stripLoading}
-          error={bootstrapError ?? stripError}
-          onRetry={() => setReloadNonce((n) => n + 1)}
-          theme={theme}
+          selectedSessionId={route.view === 'dossier' ? route.sessionId : selectedSessionId}
           onSelectSession={handleSelectSession}
-          onSelectTicker={handleSelectTicker}
-        />
-      ) : (
-        <TickerDossierPage
-          sessionId={route.sessionId}
-          ticker={route.ticker}
+          onGoHome={() => navigate('/')}
+          onBellElapsed={handleBellElapsed}
           theme={theme}
-          livePrints={livePrints}
-          freshTxHashes={freshTxHashes}
-          latestPriceTick={latestPriceTick}
-          livePoolStats={poolStatsByTicker[route.ticker] ?? null}
-          latestOhlcvTick={latestOhlcvTick}
-          onSelectSession={(sid) =>
-            navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(route.ticker)}`)
-          }
-          onBack={() =>
-            navigate(route.sessionId ? `/session/${encodeURIComponent(route.sessionId)}` : '/')
-          }
+          onToggleTheme={handleToggleTheme}
         />
-      )}
-    </div>
+
+        {route.view !== 'dossier' ? (
+          <HomePage
+            status={status}
+            sessions={sessions}
+            activeSession={activeSession}
+            rows={rows}
+            termStructure={termStructure}
+            intraday={intraday}
+            rwaEcosystem={rwaEcosystem}
+            loading={homeLoading}
+            error={bootstrapError ?? stripError}
+            onRetry={() => setReloadNonce((n) => n + 1)}
+            theme={theme}
+            onSelectSession={handleSelectSession}
+            onSelectTicker={handleSelectTicker}
+          />
+        ) : (
+          <TickerDossierPage
+            sessionId={route.sessionId}
+            ticker={route.ticker}
+            theme={theme}
+            livePrints={livePrints}
+            freshTxHashes={freshTxHashes}
+            latestPriceTick={latestPriceTick}
+            livePoolStats={poolStatsByTicker[route.ticker] ?? null}
+            latestOhlcvTick={latestOhlcvTick}
+            onSelectSession={(sid) =>
+              navigate(`/session/${encodeURIComponent(sid)}/${encodeURIComponent(route.ticker)}`)
+            }
+            onBack={() =>
+              navigate(route.sessionId ? `/session/${encodeURIComponent(route.sessionId)}` : '/')
+            }
+          />
+        )}
+      </div>
+    </DataModeContext.Provider>
   );
 }

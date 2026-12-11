@@ -6,6 +6,7 @@ import {
   computeDriftBps,
   computeEmpiricalImpactBpsPer10k,
   computeFragilityRatio,
+  computeMeanSessionPeakSplitBps,
   computeModelBandBps,
   computePreOpenPrice,
   decomposeOpeningSettlement,
@@ -590,8 +591,11 @@ export class MetricsEngine {
       if (sessions.length === 0) continue;
 
       const allRows: StripRow[] = [];
+      const rowsBySession: StripRow[][] = [];
       for (const s of sessions) {
-        allRows.push(...this.db.getSessionStripRows(s.session_id));
+        const sessionRows = this.db.getSessionStripRows(s.session_id);
+        rowsBySession.push(sessionRows);
+        allRows.push(...sessionRows);
       }
 
       const avgDur = mean(sessions.map((s) => s.duration_hours)) ?? 0;
@@ -599,7 +603,6 @@ export class MetricsEngine {
         .map((r) => (r.primaryDriftBps !== null ? Math.abs(r.primaryDriftBps) : null))
         .filter((v): v is number => v !== null);
       const tlps = allRows.map((r) => r.realizedTlpBps).filter((v): v is number => v !== null);
-      const disps = allRows.map((r) => r.peakDispersionBps).filter((v): v is number => v !== null);
       const frags = allRows.map((r) => r.fragilityRatio).filter((v): v is number => v !== null);
 
       buckets.push({
@@ -610,7 +613,7 @@ export class MetricsEngine {
         meanAbsDriftBps: absDrifts.length ? round(mean(absDrifts)!, 1) : null,
         meanRealizedTlpBps: tlps.length ? round(mean(tlps)!, 1) : null,
         medianRealizedTlpBps: tlps.length ? round(median(tlps)!, 1) : null,
-        meanPeakDispersionBps: disps.length ? round(mean(disps)!, 1) : null,
+        meanPeakDispersionBps: computeMeanSessionPeakSplitBps(rowsBySession),
         medianFragilityRatio: frags.length ? round(median(frags)!, 2) : null,
         totalVolumeUsd: Math.round(allRows.reduce((a, r) => a + r.totalVolumeUsd, 0)),
       });
