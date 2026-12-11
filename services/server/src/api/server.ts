@@ -61,6 +61,7 @@ export function createApiApp(deps: ApiDeps): Hono {
       telemetryToday: db.getTelemetryToday(),
       trackedTickers: db.getInstruments().length,
       trackedPools: db.getActivePools().length,
+      dataMode: config.dataMode,
     };
     return c.json(payload);
   });

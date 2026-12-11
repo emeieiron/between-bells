@@ -9,8 +9,10 @@ import {
   computeDriftBps,
   computeEmpiricalImpactBpsPer10k,
   computeFragilityRatio,
+  computeMeanSessionPeakSplitBps,
   computeModelBandBps,
   computePreOpenPrice,
+  computeSessionPeakSplitBps,
   decomposeOpeningSettlement,
   estimateConstantProductSlippageBps,
   filterMeaningfulCandles,
@@ -491,5 +493,35 @@ describe('Between Bells Analytics Engine (TLP)', () => {
       ],
     } as unknown as StripRow;
     expect(isIssuerSpecificDepeg(broadOvershootRow)).toBe(false);
+  });
+});
+
+describe('Session peak split', () => {
+  it('takes the widest ticker split and ignores single-issuer rows', () => {
+    const rows = [
+      { peakDispersionBps: 120 },
+      { peakDispersionBps: null },
+      { peakDispersionBps: 970 },
+      { peakDispersionBps: 34 },
+    ];
+    expect(computeSessionPeakSplitBps(rows)).toBe(970);
+    expect(computeSessionPeakSplitBps([{ peakDispersionBps: null }])).toBeNull();
+  });
+
+  it('makes a one-session bucket match that edition card exactly', () => {
+    const weekend = [
+      { peakDispersionBps: 970 },
+      { peakDispersionBps: 210 },
+      { peakDispersionBps: 325 },
+    ];
+    expect(computeMeanSessionPeakSplitBps([weekend])).toBe(970);
+  });
+
+  it('averages the headline split of each session in a bucket', () => {
+    const a = [{ peakDispersionBps: 100 }, { peakDispersionBps: 40 }];
+    const b = [{ peakDispersionBps: 61 }];
+    const c = [{ peakDispersionBps: null }];
+    expect(computeMeanSessionPeakSplitBps([a, b, c])).toBe(80.5);
+    expect(computeMeanSessionPeakSplitBps([c])).toBeNull();
   });
 });

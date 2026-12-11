@@ -17,7 +17,9 @@
     "discover": "tsx scripts/discover-pools.ts",
     "backfill": "tsx scripts/backfill-history.ts",
     "smoke": "tsx scripts/smoke-test.ts",
+    "sample": "tsx scripts/seed-sample.ts",
     "dev": "tsx watch src/index.ts",
+    "dev:sample": "DATA_MODE=fixture tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js"

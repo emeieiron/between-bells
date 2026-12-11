@@ -1,6 +1,7 @@
 import type { IntradayBasisResponse } from '@between-bells/shared';
 import { getIssuerMeta } from '@between-bells/shared';
 import { formatBps, formatUsd } from '../lib/format';
+import { DataCredit } from './DataCredit';
 
 interface IntradayBasisStripProps {
   data: IntradayBasisResponse;
@@ -210,6 +211,7 @@ export function IntradayBasisStrip({ data, theme, onSelectTicker }: IntradayBasi
           </tbody>
         </table>
       </section>
+      <DataCredit others="NYSE/Nasdaq spot: Yahoo Finance · Round trips: Jupiter quotes" />
     </section>
   );
 }

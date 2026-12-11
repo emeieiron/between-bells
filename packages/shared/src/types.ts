@@ -393,6 +393,8 @@ export interface StatusResponse {
   };
   trackedTickers: number;
   trackedPools: number;
+  /** 'fixture' when the local server runs on generated sample data (DATA_MODE=fixture). */
+  dataMode?: 'live' | 'fixture';
 }
 
 export interface PoolWindowStats {

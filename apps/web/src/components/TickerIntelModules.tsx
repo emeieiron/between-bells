@@ -2,6 +2,7 @@ import type { PoolWindowStats, TickerIntelligenceResponse } from '@between-bells
 import { getIssuerMeta } from '@between-bells/shared';
 import { useState } from 'react';
 import { formatBps, formatUsd } from '../lib/format';
+import { COINGECKO_API_URL, DataCredit } from './DataCredit';
 
 export interface LivePoolStatsSnap {
   poolAddress: string;
@@ -310,8 +311,18 @@ export function TickerIntelModules({
             )}
           </div>
           <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            Powered by CoinGecko <code>/coins/&#123;id&#125;/tickers?depth=true</code>. Separates
-            Solana DEX AMM dislocation from 24/7 CEX orderbook parity (Kraken, Bybit, BloFin).
+            Powered by{' '}
+            <a
+              href={COINGECKO_API_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+              style={{ color: 'var(--ink)' }}
+            >
+              CoinGecko API
+            </a>{' '}
+            <code>/coins/&#123;id&#125;/tickers?depth=true</code>. Separates Solana DEX AMM
+            dislocation from 24/7 CEX orderbook parity (Kraken, Bybit, BloFin).
           </p>
         </div>
 
@@ -511,8 +522,18 @@ export function TickerIntelModules({
           </div>
 
           <p className="mt-3 text-[11px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            Powered by CoinGecko <code>/derivatives/underlyings</code> + 4-channel WS (
-            <code>G1</code>, <code>G2</code>, <code>G3</code> OHLCV, <code>G5</code> PoolStats).
+            Powered by{' '}
+            <a
+              href={COINGECKO_API_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+              style={{ color: 'var(--ink)' }}
+            >
+              CoinGecko API
+            </a>{' '}
+            <code>/derivatives/underlyings</code> + 4-channel WS (<code>G1</code>, <code>G2</code>,{' '}
+            <code>G3</code> OHLCV, <code>G5</code> PoolStats).
           </p>
         </div>
       </div>
@@ -833,6 +854,7 @@ export function TickerIntelModules({
           </div>
         </div>
       </div>
+      <DataCredit />
     </section>
   );
 }
