@@ -324,18 +324,24 @@ export function HomePage({
             className="h-4 w-4 rounded-[3px] shrink-0"
           />
           <strong style={{ color: 'var(--ink)' }}>Between Bells</strong>
-          <span className="font-mono-tabular">
-            · Market data powered by{' '}
-            <a
-              href={COINGECKO_API_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline"
-              style={{ color: 'var(--ink)' }}
-            >
-              CoinGecko API
-            </a>
-          </span>
+          {sample ? (
+            <span className="font-mono-tabular">
+              · Sample data, generated locally in the shape of CoinGecko API data
+            </span>
+          ) : (
+            <span className="font-mono-tabular">
+              · Market data powered by{' '}
+              <a
+                href={COINGECKO_API_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+                style={{ color: 'var(--ink)' }}
+              >
+                CoinGecko API
+              </a>
+            </span>
+          )}
         </div>
         <div className="font-mono-tabular flex flex-wrap items-center gap-4">
           <a
