@@ -575,7 +575,7 @@ export async function renderDossierOgPng(dossier: DossierResponse): Promise<Uint
 
   const domainStr = 'BETWEENBELLS.ONLINE';
   const domainW = cv.measureTextWidth(domainStr, 1);
-  cv.drawText('SOLANA TOKENIZED EQUITIES | OFF-HOURS MICROSTRUCTURE', 48, H - 42, 1, PAL.muted);
+  cv.drawText('POWERED BY COINGECKO API | ONCHAIN: GECKOTERMINAL', 48, H - 42, 1, PAL.muted);
   cv.drawText(domainStr, W - 48 - domainW, H - 42, 1, PAL.ink);
   return encodeRgbToPng(cv);
 }
@@ -676,7 +676,7 @@ export async function renderSessionOgPng(
 
   const domainStr = 'BETWEENBELLS.ONLINE';
   const domainW = cv.measureTextWidth(domainStr, 1);
-  cv.drawText('OFF-HOURS EQUITIES MICROSTRUCTURE', 48, H - 42, 1, PAL.muted);
+  cv.drawText('POWERED BY COINGECKO API | ONCHAIN: GECKOTERMINAL', 48, H - 42, 1, PAL.muted);
   cv.drawText(domainStr, W - 48 - domainW, H - 42, 1, PAL.ink);
   return encodeRgbToPng(cv);
 }

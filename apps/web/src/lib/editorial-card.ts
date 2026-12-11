@@ -107,7 +107,7 @@ function drawBrandMark(
 export function renderEditorialCardCanvas(
   canvas: HTMLCanvasElement,
   dossier: DossierResponse,
-  opts: { theme: 'light' | 'dark'; showBand: boolean }
+  opts: { theme: 'light' | 'dark'; showBand: boolean; sample?: boolean }
 ): void {
   const W = 1200;
   const H = 675;
@@ -489,10 +489,16 @@ export function renderEditorialCardCanvas(
     ctx.fillText(k.sub, x + 16, kpiY + 76);
   });
 
-  // Minimalist Editorial Footer (no references or vendor clutter)
+  // Editorial footer: CoinGecko attribution, or a sample-data label when the tape is generated
   ctx.fillStyle = pal.muted;
   ctx.font = '500 11px "Inter", sans-serif';
-  ctx.fillText('SOLANA TOKENIZED EQUITIES · OFF-HOURS MICROSTRUCTURE', 48, H - 42);
+  ctx.fillText(
+    opts.sample
+      ? 'Sample data, generated locally in the shape of CoinGecko API data'
+      : 'Data: Powered by CoinGecko API · On-chain data by GeckoTerminal',
+    48,
+    H - 42
+  );
   ctx.textAlign = 'right';
   ctx.fillStyle = pal.ink;
   ctx.font = '600 11px "JetBrains Mono", monospace';

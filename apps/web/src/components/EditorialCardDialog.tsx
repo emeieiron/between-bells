@@ -1,5 +1,6 @@
 import type { DossierResponse } from '@between-bells/shared';
 import { useEffect, useRef, useState } from 'react';
+import { useIsSampleData } from '../lib/data-mode';
 import { renderEditorialCardCanvas } from '../lib/editorial-card';
 
 interface EditorialCardDialogProps {
@@ -19,6 +20,7 @@ export function EditorialCardDialog({
 }: EditorialCardDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sample = useIsSampleData();
   const downloadBtnRef = useRef<HTMLButtonElement>(null);
   const [cardTheme, setCardTheme] = useState<'light' | 'dark'>(defaultTheme);
   const [cardBand, setCardBand] = useState(defaultShowBand);
@@ -74,6 +76,7 @@ export function EditorialCardDialog({
       renderEditorialCardCanvas(canvasRef.current, dossier, {
         theme: cardTheme,
         showBand: cardBand,
+        sample,
       });
     };
     draw();
@@ -83,7 +86,7 @@ export function EditorialCardDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, dossier, cardTheme, cardBand]);
+  }, [open, dossier, cardTheme, cardBand, sample]);
 
   const handleDownload = () => {
     const canvas = canvasRef.current;

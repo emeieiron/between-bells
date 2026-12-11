@@ -59,7 +59,7 @@ export function buildRssFeedXml(params: {
         `      <guid isPermaLink="false">${escapeXml(item.digest_id)}</guid>`,
         `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
         `      <category>${escapeXml(category)}</category>`,
-        `      <description>${escapeXml(item.summary)}</description>`,
+        `      <description>${escapeXml(`${item.summary} Powered by CoinGecko API; on-chain data by GeckoTerminal.`)}</description>`,
         `    </item>`,
       ].join('\n');
     })
@@ -72,7 +72,7 @@ export function buildRssFeedXml(params: {
     `    <title>Between Bells — Solana Tokenized Equities Dispatches</title>`,
     `    <link>${escapeXml(cleanOrigin)}</link>`,
     `    <atom:link href="${escapeXml(cleanOrigin)}/rss.xml" rel="self" type="application/rss+xml" />`,
-    `    <description>Automated 09:35 ET NYSE Opening Settlement briefs and Sunday 18:00 ET Pre-Futures Open dispatches measuring the Liquidity-of-Time Premium (TLP) on Solana tokenized U.S. equities.</description>`,
+    `    <description>Automated 09:35 ET NYSE Opening Settlement briefs and Sunday 18:00 ET Pre-Futures Open dispatches measuring the Liquidity-of-Time Premium (TLP) on Solana tokenized U.S. equities. Powered by CoinGecko API (https://www.coingecko.com/en/api); on-chain data by GeckoTerminal.</description>`,
     `    <language>en-us</language>`,
     `    <lastBuildDate>${escapeXml(lastBuild)}</lastBuildDate>`,
     itemsXml,
